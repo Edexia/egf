@@ -5,7 +5,7 @@ Command-line interface for working with Edexia Grading File (.egf) archives.
 ## Installation
 
 ```bash
-uv add egf
+uv add git+https://github.com/10decikelvin/egf
 ```
 
 ## Commands
@@ -22,41 +22,37 @@ egf info <file>
 - `<file>` - Path to the .egf file
 
 **Output includes:**
-- Grading ID and EGF version
-- Creation timestamp
-- Source EDF reference (task_id, content_hash, max_grade)
+- EGF version and Grading ID
+- Creation timestamp and content hash
+- Source EDF reference (task_id, content_hash, created, max_grade)
 - Grading configuration description
-- Statistics (submission count, graded count, LLM calls, token usage)
+- Statistics (submission count, graded count, failed count, LLM calls, token usage)
 
 **Example:**
 
 ```bash
 $ egf info grading.egf
+EGF Version:     1.0.0
+Grading ID:      7c9e6679-7425-40de-944b-e07fc1f90ae7
+Created:         2024-01-15T10:00:00+00:00
+Content Hash:    sha256:a1b2c3d4...
 
-EGF File Information
-====================
-Grading ID:   7c9e6679-7425-40de-944b-e07fc1f90ae7
-EGF Version:  1.0.0
-Created At:   2024-01-15T10:00:00+00:00
+Source EDF:
+  Task ID:       550e8400-e29b-41d4-a716-446655440000
+  Content Hash:  sha256:e5f6g7h8...
+  Created:       2024-01-14T09:00:00+00:00
+  Max Grade:     20
 
-Source EDF
-----------
-Task ID:       550e8400-e29b-41d4-a716-446655440000
-Content Hash:  sha256:a1b2c3d4...
-Max Grade:     20
+Grading Config:
+  Consensus grading with Claude Sonnet. 3 passes per submission.
 
-Grading Config
---------------
-Description:   Consensus grading with Claude Sonnet. 3 passes per submission.
-
-Statistics
-----------
-Submissions:   150
-Graded:        150
-Failed:        0
-LLM Calls:     450
-Input Tokens:  1,250,000
-Output Tokens: 375,000
+Statistics:
+  Submissions:   150
+  Graded:        150
+  Failed:        0
+  LLM Calls:     450
+  Input Tokens:  1,250,000
+  Output Tokens: 375,000
 ```
 
 **Exit codes:**
@@ -107,12 +103,14 @@ egf validate <file> [--edf <edf_path>]
 
 ```bash
 $ egf validate grading.egf
-Validating grading.egf...
-✓ All validations passed
+Valid: grading.egf
+  Grading ID: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+  Submissions: 150 graded, 0 failed
 
 $ egf validate grading.egf --edf task.edf
-Validating grading.egf against task.edf...
-✓ All validations passed
+Valid: grading.egf
+  Grading ID: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+  Submissions: 150 graded, 0 failed
 ```
 
 **Exit codes:**
@@ -133,7 +131,7 @@ egf view <file> [-p <port>] [--no-browser]
 - `<file>` - Path to the .egf file
 
 **Options:**
-- `-p, --port <port>` - Port to serve on (default: 8080)
+- `-p, --port <port>` - Port to serve on (default: 8080). If the port is in use, the next available port will be used automatically.
 - `--no-browser` - Don't open browser automatically
 
 **Features:**
@@ -155,11 +153,13 @@ egf view <file> [-p <port>] [--no-browser]
 
 ```bash
 $ egf view grading.egf
-Starting EGF Viewer at http://localhost:8080
+Starting EGF viewer for: /path/to/grading.egf
+Open http://localhost:8080 in your browser
 Press Ctrl+C to stop
 
 $ egf view grading.egf -p 3000 --no-browser
-Starting EGF Viewer at http://localhost:3000
+Starting EGF viewer for: /path/to/grading.egf
+Open http://localhost:3000 in your browser
 Press Ctrl+C to stop
 ```
 
@@ -173,11 +173,6 @@ Press Ctrl+C to stop
 
 All commands support:
 - `-h, --help` - Show help message
-
-## Environment
-
-The CLI respects the following environment variables:
-- `NO_COLOR` - Disable colored output when set
 
 ## See Also
 

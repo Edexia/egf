@@ -5,7 +5,7 @@ Python SDK for creating, reading, and validating Edexia Grading File (.egf) arch
 ## Installation
 
 ```bash
-uv add egf
+uv add git+https://github.com/10decikelvin/egf
 ```
 
 ## Quick Start
@@ -138,7 +138,7 @@ Create a new EGF with source metadata extracted from an EDF file.
 Reads the EDF's manifest.json and task/core.json to extract task_id, content_hash, created_at, and max_grade.
 
 **Parameters:**
-- `edf_path` - Path to source .edf file
+- `edf_path` - Path to source .edf file or unzipped EDF directory
 - `grading_description` - Description of the grading approach
 
 **Returns:** New EGF instance with source pre-populated
@@ -523,7 +523,7 @@ if errors:
         print(f"  - {error}")
 ```
 
-Cross-validate an EGF against its source EDF file.
+Cross-validate an EGF against its source EDF file or directory.
 
 **Checks:**
 - task_id matches
