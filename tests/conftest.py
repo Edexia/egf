@@ -348,42 +348,28 @@ def egf_with_consistency_errors_path(tmp_path: Path) -> Path:
 @pytest.fixture
 def sample_edf_path(tmp_path: Path) -> Path:
     """Create a sample EDF file for reference_edf testing."""
+    from edf import EDF
+
     path = tmp_path / "sample.edf"
-    with ZipFile(path, "w") as zf:
-        manifest = {
-            "edf_version": "1.0.0",
-            "task_id": "550e8400-e29b-41d4-a716-446655440000",
-            "content_hash": "sha256:" + "e" * 64,
-            "created_at": 1736856000000,
-            "content_format": "markdown",
-            "submission_count": 2,
-            "has_rubric": True,
-            "has_prompt": False,
-            "additional_data": {"task": [], "submission": []},
-        }
-        task_core = {
-            "task_id": "550e8400-e29b-41d4-a716-446655440000",
-            "version": 1,
-            "max_grade": 20,
-        }
-        submissions_index = {"submission_ids": ["alice", "bob"]}
-        zf.writestr("manifest.json", json.dumps(manifest))
-        zf.writestr("task/core.json", json.dumps(task_core))
-        zf.writestr("task/rubric.md", "# Rubric\n")
-        zf.writestr("submissions/_index.json", json.dumps(submissions_index))
-        for sub_id in ["alice", "bob"]:
-            sub_core = {
-                "submission_id": sub_id,
-                "grade": 15,
-                "grade_distributions": {
-                    "optimistic": [0.0] * 21,
-                    "expected": [0.0] * 21,
-                    "pessimistic": [0.0] * 21,
-                },
-            }
-            sub_core["grade_distributions"]["optimistic"][15] = 1.0
-            sub_core["grade_distributions"]["expected"][15] = 1.0
-            sub_core["grade_distributions"]["pessimistic"][15] = 1.0
-            zf.writestr(f"submissions/{sub_id}/core.json", json.dumps(sub_core))
-            zf.writestr(f"submissions/{sub_id}/content.md", f"Content from {sub_id}")
+    edf = EDF(
+        max_grade=20,
+        task_id="550e8400-e29b-41d4-a716-446655440000",
+    )
+    edf.rubric = "# Rubric\n"
+
+    # Create a simple distribution centered at grade 15
+    dist = [0.0] * 21
+    dist[15] = 1.0
+
+    for sub_id in ["alice", "bob"]:
+        edf.add_submission(
+            submission_id=sub_id,
+            grade=15,
+            optimistic=dist.copy(),
+            expected=dist.copy(),
+            pessimistic=dist.copy(),
+            content=f"Content from {sub_id}",
+        )
+
+    edf.save(path)
     return path

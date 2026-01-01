@@ -1,10 +1,10 @@
 """Tests for EDF integration (reference_edf and validate_against_edf)."""
 
-import json
 from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
+from edf import EDF as SourceEDF  # noqa: N811
 
 from egf import EGF
 from egf.validation import validate_against_edf
@@ -14,11 +14,16 @@ class TestReferenceEDF:
     """Tests for EGF.reference_edf()."""
 
     def test_reference_edf_basic(self, sample_edf_path: Path) -> None:
+        # First open the EDF to get its actual values
+        with SourceEDF.open(sample_edf_path) as edf:
+            expected_hash = edf.content_hash
+            expected_created_at = edf.created_at
+
         egf = EGF.reference_edf(sample_edf_path)
 
         assert egf.source.task_id == "550e8400-e29b-41d4-a716-446655440000"
-        assert egf.source.content_hash == "sha256:" + "e" * 64
-        assert egf.source.created_at == 1736856000000
+        assert egf.source.content_hash == expected_hash
+        assert egf.source.created_at == expected_created_at
         assert egf.source.max_grade == 20
         assert egf.grading_config.description == ""
 
@@ -66,6 +71,24 @@ class TestValidateAgainstEDF:
         assert errors == []
 
     def test_validate_task_id_mismatch(self, tmp_path: Path) -> None:
+        # Create EDF with known task_id
+        edf_path = tmp_path / "source.edf"
+        edf = SourceEDF(
+            max_grade=20,
+            task_id="550e8400-e29b-41d4-a716-446655440000",
+        )
+        dist = [0.0] * 21
+        dist[15] = 1.0
+        edf.add_submission(
+            submission_id="alice",
+            grade=15,
+            optimistic=dist.copy(),
+            expected=dist.copy(),
+            pessimistic=dist.copy(),
+            content="Content",
+        )
+        edf.save(edf_path)
+
         # Create EGF with different task_id
         egf = EGF(
             source_task_id="different-task-id",
@@ -82,26 +105,6 @@ class TestValidateAgainstEDF:
             graded_at=1736942400000,
         )
         egf.save(tmp_path / "grading.egf")
-
-        # Create matching EDF
-        edf_path = tmp_path / "source.edf"
-        with ZipFile(edf_path, "w") as zf:
-            zf.writestr(
-                "manifest.json",
-                json.dumps({
-                    "task_id": "550e8400-e29b-41d4-a716-446655440000",
-                    "content_hash": "sha256:" + "e" * 64,
-                    "created_at": 1736856000000,
-                }),
-            )
-            zf.writestr(
-                "task/core.json",
-                json.dumps({"max_grade": 20}),
-            )
-            zf.writestr(
-                "submissions/_index.json",
-                json.dumps({"submission_ids": ["alice"]}),
-            )
 
         with EGF.open(tmp_path / "grading.egf") as loaded:
             errors = validate_against_edf(loaded, edf_path)

@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from zipfile import ZipFile
 
+from edf import EDF as SourceEDF  # noqa: N811
+
 from egf.models import (
     FailedGradeResult,
     GradeIndex,
@@ -258,44 +260,39 @@ def validate_against_edf(egf: EGF, edf_path: str | Path) -> list[str]:
         return errors
 
     try:
-        with ZipFile(edf_path, "r") as zf:
-            # Read EDF manifest
-            manifest = json.loads(zf.read("manifest.json"))
-            task_core = json.loads(zf.read("task/core.json"))
-
+        with SourceEDF.open(edf_path) as edf:
             # Check metadata
-            if egf.source.task_id != manifest.get("task_id"):
+            if egf.source.task_id != edf.task_id:
                 errors.append(
                     f"task_id mismatch: EGF has {egf.source.task_id}, "
-                    f"EDF has {manifest.get('task_id')}"
+                    f"EDF has {edf.task_id}"
                 )
 
-            if egf.source.content_hash != manifest.get("content_hash"):
+            if egf.source.content_hash != edf.content_hash:
                 errors.append(
                     f"content_hash mismatch: EGF has {egf.source.content_hash}, "
-                    f"EDF has {manifest.get('content_hash')}"
+                    f"EDF has {edf.content_hash}"
                 )
 
-            if egf.source.created_at != manifest.get("created_at"):
+            if egf.source.created_at != edf.created_at:
                 errors.append(
                     f"created_at mismatch: EGF has {egf.source.created_at}, "
-                    f"EDF has {manifest.get('created_at')}"
+                    f"EDF has {edf.created_at}"
                 )
 
-            if egf.source.max_grade != task_core.get("max_grade"):
+            if egf.source.max_grade != edf.max_grade:
                 errors.append(
                     f"max_grade mismatch: EGF has {egf.source.max_grade}, "
-                    f"EDF has {task_core.get('max_grade')}"
+                    f"EDF has {edf.max_grade}"
                 )
 
             # Check submission IDs
-            submissions_index = json.loads(zf.read("submissions/_index.json"))
-            edf_ids = set(submissions_index.get("submission_ids", []))
+            edf_ids = set(edf.submission_ids)
             for sub_id in egf.submission_ids:
                 if sub_id not in edf_ids:
                     errors.append(f"Submission {sub_id} not found in source EDF")
 
-    except (json.JSONDecodeError, KeyError) as e:
+    except Exception as e:
         errors.append(f"Error reading source EDF: {e}")
 
     return errors

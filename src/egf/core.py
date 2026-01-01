@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
 
+from edf import EDF as SourceEDF  # noqa: N811
+
 from egf.exceptions import EGFStructureError, EGFValidationError
 from egf.hash import compute_content_hash
 from egf.models import (
@@ -186,12 +188,6 @@ class EGF:
     ) -> EGF:
         """Create a new EGF with source metadata extracted from an EDF file.
 
-        Reads the EDF's manifest.json and task/core.json to extract:
-        - task_id
-        - content_hash
-        - created_at
-        - max_grade
-
         Args:
             edf_path: Path to source .edf file.
             grading_description: Description of the grading approach.
@@ -207,15 +203,12 @@ class EGF:
         if not edf_path.exists():
             raise FileNotFoundError(f"EDF file not found: {edf_path}")
 
-        with ZipFile(edf_path, "r") as zf:
-            manifest = json.loads(zf.read("manifest.json"))
-            task_core = json.loads(zf.read("task/core.json"))
-
+        with SourceEDF.open(edf_path) as edf:
             return cls(
-                source_task_id=manifest["task_id"],
-                source_content_hash=manifest["content_hash"],
-                source_created_at=manifest["created_at"],
-                max_grade=task_core["max_grade"],
+                source_task_id=edf.task_id,
+                source_content_hash=edf.content_hash,
+                source_created_at=edf.created_at,
+                max_grade=edf.max_grade,
                 grading_description=grading_description,
             )
 
