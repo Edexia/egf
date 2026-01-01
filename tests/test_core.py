@@ -1,0 +1,478 @@
+"""Tests for the main EGF class."""
+
+from pathlib import Path
+
+import pytest
+
+from egf import EGF, EGFStructureError, EGFValidationError
+
+
+class TestEGFConstruction:
+    """Tests for EGF construction."""
+
+    def test_basic_construction(self) -> None:
+        egf = EGF(
+            source_task_id="550e8400-e29b-41d4-a716-446655440000",
+            source_content_hash="sha256:" + "a" * 64,
+            source_created_at=1736856000000,
+            max_grade=20,
+            grading_description="Test grading",
+        )
+        assert egf.egf_version == "1.0.0"
+        assert egf.source.task_id == "550e8400-e29b-41d4-a716-446655440000"
+        assert egf.source.max_grade == 20
+        assert egf.max_grade == 20
+        assert egf.grading_config.description == "Test grading"
+        # grading_id should be auto-generated
+        assert len(egf.grading_id) == 36  # UUID length
+
+    def test_custom_grading_id(self) -> None:
+        egf = EGF(
+            source_task_id="task-1",
+            source_content_hash="sha256:" + "a" * 64,
+            source_created_at=1736856000000,
+            max_grade=20,
+            grading_description="Test",
+            grading_id="custom-id-123",
+        )
+        assert egf.grading_id == "custom-id-123"
+
+    def test_created_at_none_before_save(self) -> None:
+        egf = EGF(
+            source_task_id="task-1",
+            source_content_hash="sha256:" + "a" * 64,
+            source_created_at=1736856000000,
+            max_grade=20,
+            grading_description="Test",
+        )
+        assert egf.created_at is None
+        assert egf.content_hash is None
+
+
+class TestEGFOpen:
+    """Tests for EGF.open()."""
+
+    def test_open_valid_file(self, minimal_egf_path: Path) -> None:
+        with EGF.open(minimal_egf_path) as egf:
+            assert egf.egf_version == "1.0.0"
+            assert egf.grading_id == "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+            assert len(egf.llm_calls) == 1
+            assert len(egf.grades) == 1
+
+    def test_open_with_failed_grades(self, egf_with_failed_grade_path: Path) -> None:
+        with EGF.open(egf_with_failed_grade_path, validate=False) as egf:
+            assert len(egf.successful_grades) == 1
+            assert len(egf.failed_grades) == 1
+            assert egf.failed_grades[0].error.code == "content_policy_violation"
+
+    def test_open_nonexistent_file(self, tmp_path: Path) -> None:
+        with pytest.raises(FileNotFoundError):
+            EGF.open(tmp_path / "nonexistent.egf")
+
+    def test_open_invalid_structure(self, invalid_structure_egf_path: Path) -> None:
+        with pytest.raises(EGFStructureError):
+            EGF.open(invalid_structure_egf_path)
+
+    def test_open_without_validation(self, invalid_structure_egf_path: Path) -> None:
+        # Even with validate=False, structure is checked
+        with pytest.raises(EGFStructureError):
+            EGF.open(invalid_structure_egf_path, validate=False)
+
+    def test_open_validation_error(self, egf_with_consistency_errors_path: Path) -> None:
+        # File with valid structure but fails consistency validation
+        with pytest.raises(EGFValidationError):
+            EGF.open(egf_with_consistency_errors_path, validate=True)
+
+
+class TestEGFReferenceEDF:
+    """Tests for EGF.reference_edf()."""
+
+    def test_reference_edf(self, sample_edf_path: Path) -> None:
+        egf = EGF.reference_edf(sample_edf_path, "Grading with Claude")
+        assert egf.source.task_id == "550e8400-e29b-41d4-a716-446655440000"
+        assert egf.source.max_grade == 20
+        assert egf.grading_config.description == "Grading with Claude"
+
+    def test_reference_edf_nonexistent(self, tmp_path: Path) -> None:
+        with pytest.raises(FileNotFoundError):
+            EGF.reference_edf(tmp_path / "nonexistent.edf")
+
+
+class TestEGFAddMethods:
+    """Tests for add_llm_call and add_grade methods."""
+
+    def test_add_llm_call(self) -> None:
+        egf = EGF(
+            source_task_id="task-1",
+            source_content_hash="sha256:" + "a" * 64,
+            source_created_at=1736856000000,
+            max_grade=20,
+            grading_description="Test",
+        )
+        result = egf.add_llm_call(
+            call_id="call_001",
+            timestamp=1736942400000,
+            model="claude-sonnet",
+            temperature=0.0,
+            max_tokens=1000,
+            messages=[{"role": "user", "content": "Grade this"}],
+            output_content="Grade: 15",
+            stop_reason="end_turn",
+            input_tokens=100,
+            output_tokens=50,
+            latency_ms=500,
+        )
+        assert result is egf  # Chaining
+        assert len(egf.llm_calls) == 1
+        assert egf.llm_calls[0].call_id == "call_001"
+        assert "call_001" in egf.call_ids
+
+    def test_add_llm_call_with_optional_params(self) -> None:
+        egf = EGF(
+            source_task_id="task-1",
+            source_content_hash="sha256:" + "a" * 64,
+            source_created_at=1736856000000,
+            max_grade=20,
+            grading_description="Test",
+        )
+        egf.add_llm_call(
+            call_id="call_001",
+            timestamp=1736942400000,
+            model="claude-sonnet",
+            temperature=0.0,
+            max_tokens=1000,
+            messages=[{"role": "user", "content": "Grade this"}],
+            output_content="Grade: 15",
+            stop_reason="end_turn",
+            input_tokens=100,
+            output_tokens=50,
+            latency_ms=500,
+            system="You are a grader",
+            top_p=0.9,
+            extra_params={"custom": "param"},
+            extra_usage={"thinking_tokens": 200},
+        )
+        call = egf.get_llm_call("call_001")
+        assert call.input.system == "You are a grader"
+        assert call.parameters.top_p == 0.9
+        assert call.parameters.extra["custom"] == "param"
+        assert call.usage.extra["thinking_tokens"] == 200
+
+    def test_add_llm_call_duplicate_id(self) -> None:
+        egf = EGF(
+            source_task_id="task-1",
+            source_content_hash="sha256:" + "a" * 64,
+            source_created_at=1736856000000,
+            max_grade=20,
+            grading_description="Test",
+        )
+        egf.add_llm_call(
+            call_id="call_001",
+            timestamp=1736942400000,
+            model="claude-sonnet",
+            temperature=0.0,
+            max_tokens=1000,
+            messages=[{"role": "user", "content": "Test"}],
+            output_content="Response",
+            stop_reason="end_turn",
+            input_tokens=100,
+            output_tokens=50,
+            latency_ms=500,
+        )
+        with pytest.raises(ValueError, match="already exists"):
+            egf.add_llm_call(
+                call_id="call_001",  # Duplicate
+                timestamp=1736942401000,
+                model="claude-sonnet",
+                temperature=0.0,
+                max_tokens=1000,
+                messages=[{"role": "user", "content": "Test"}],
+                output_content="Response",
+                stop_reason="end_turn",
+                input_tokens=100,
+                output_tokens=50,
+                latency_ms=500,
+            )
+
+    def test_add_grade_result(self) -> None:
+        egf = EGF(
+            source_task_id="task-1",
+            source_content_hash="sha256:" + "a" * 64,
+            source_created_at=1736856000000,
+            max_grade=5,
+            grading_description="Test",
+        )
+        result = egf.add_grade_result(
+            submission_id="sub_001",
+            grade=4,
+            grade_distribution=[0.0, 0.0, 0.0, 0.1, 0.8, 0.1],
+            call_ids=["call_001"],
+            graded_at=1736942400000,
+        )
+        assert result is egf  # Chaining
+        assert len(egf.grades) == 1
+        assert len(egf.successful_grades) == 1
+        assert "sub_001" in egf.submission_ids
+
+    def test_add_grade_result_with_optional_params(self) -> None:
+        egf = EGF(
+            source_task_id="task-1",
+            source_content_hash="sha256:" + "a" * 64,
+            source_created_at=1736856000000,
+            max_grade=5,
+            grading_description="Test",
+        )
+        egf.add_grade_result(
+            submission_id="sub_001",
+            grade=4,
+            grade_distribution=[0.0, 0.0, 0.0, 0.1, 0.8, 0.1],
+            call_ids=["call_001"],
+            graded_at=1736942400000,
+            confidence=0.9,
+            justification="Good work",
+            metadata={"extra": "data"},
+        )
+        grade = egf.get_grade("sub_001")
+        assert grade.confidence == 0.9
+        assert grade.justification == "Good work"
+
+    def test_add_failed_grade(self) -> None:
+        egf = EGF(
+            source_task_id="task-1",
+            source_content_hash="sha256:" + "a" * 64,
+            source_created_at=1736856000000,
+            max_grade=5,
+            grading_description="Test",
+        )
+        result = egf.add_failed_grade(
+            submission_id="sub_002",
+            call_ids=["call_002"],
+            error_code="content_policy",
+            error_message="Content violation",
+            fatal=True,
+        )
+        assert result is egf
+        assert len(egf.failed_grades) == 1
+        assert egf.failed_grades[0].error.code == "content_policy"
+
+    def test_add_failed_grade_duplicate_id(self) -> None:
+        egf = EGF(
+            source_task_id="task-1",
+            source_content_hash="sha256:" + "a" * 64,
+            source_created_at=1736856000000,
+            max_grade=5,
+            grading_description="Test",
+        )
+        egf.add_failed_grade(
+            submission_id="sub_001",
+            call_ids=["call_001"],
+            error_code="error",
+            error_message="Error",
+        )
+        with pytest.raises(ValueError, match="already exists"):
+            egf.add_failed_grade(
+                submission_id="sub_001",  # Duplicate
+                call_ids=["call_002"],
+                error_code="error2",
+                error_message="Error2",
+            )
+
+    def test_add_grade_duplicate_id(self) -> None:
+        egf = EGF(
+            source_task_id="task-1",
+            source_content_hash="sha256:" + "a" * 64,
+            source_created_at=1736856000000,
+            max_grade=5,
+            grading_description="Test",
+        )
+        egf.add_grade_result(
+            submission_id="sub_001",
+            grade=4,
+            grade_distribution=[0.0] * 5 + [1.0],
+            call_ids=["call_001"],
+            graded_at=1736942400000,
+        )
+        with pytest.raises(ValueError, match="already exists"):
+            egf.add_grade_result(
+                submission_id="sub_001",  # Duplicate
+                grade=3,
+                grade_distribution=[0.0] * 5 + [1.0],
+                call_ids=["call_002"],
+                graded_at=1736942401000,
+            )
+
+
+class TestEGFAccessors:
+    """Tests for get_llm_call and get_grade."""
+
+    def test_get_llm_call(self, minimal_egf_path: Path) -> None:
+        with EGF.open(minimal_egf_path) as egf:
+            call = egf.get_llm_call("call_001")
+            assert call.call_id == "call_001"
+            assert call.model == "test-model"
+
+    def test_get_llm_call_not_found(self, minimal_egf_path: Path) -> None:
+        with EGF.open(minimal_egf_path) as egf, pytest.raises(KeyError):
+            egf.get_llm_call("nonexistent")
+
+    def test_get_grade(self, minimal_egf_path: Path) -> None:
+        with EGF.open(minimal_egf_path) as egf:
+            grade = egf.get_grade("sub_001")
+            assert grade.submission_id == "sub_001"
+            assert grade.grade == 4
+
+    def test_get_grade_not_found(self, minimal_egf_path: Path) -> None:
+        with EGF.open(minimal_egf_path) as egf, pytest.raises(KeyError):
+            egf.get_grade("nonexistent")
+
+
+class TestEGFStatistics:
+    """Tests for statistics property."""
+
+    def test_statistics_computation(self) -> None:
+        egf = EGF(
+            source_task_id="task-1",
+            source_content_hash="sha256:" + "a" * 64,
+            source_created_at=1736856000000,
+            max_grade=5,
+            grading_description="Test",
+        )
+        egf.add_llm_call(
+            call_id="call_001",
+            timestamp=1736942400000,
+            model="claude",
+            temperature=0.0,
+            max_tokens=100,
+            messages=[{"role": "user", "content": "Test"}],
+            output_content="Response",
+            stop_reason="end_turn",
+            input_tokens=100,
+            output_tokens=50,
+            latency_ms=500,
+        )
+        egf.add_llm_call(
+            call_id="call_002",
+            timestamp=1736942401000,
+            model="claude",
+            temperature=0.0,
+            max_tokens=100,
+            messages=[{"role": "user", "content": "Test"}],
+            output_content="Response",
+            stop_reason="end_turn",
+            input_tokens=200,
+            output_tokens=100,
+            latency_ms=500,
+        )
+        egf.add_grade_result(
+            submission_id="sub_001",
+            grade=4,
+            grade_distribution=[0.0] * 5 + [1.0],
+            call_ids=["call_001"],
+            graded_at=1736942400000,
+        )
+        egf.add_failed_grade(
+            submission_id="sub_002",
+            call_ids=["call_002"],
+            error_code="error",
+            error_message="Error",
+        )
+
+        stats = egf.statistics
+        assert stats.submission_count == 2
+        assert stats.graded_count == 1
+        assert stats.total_llm_calls == 2
+        assert stats.total_input_tokens == 300
+        assert stats.total_output_tokens == 150
+
+
+class TestEGFSave:
+    """Tests for save method."""
+
+    def test_save_and_reopen(self, tmp_path: Path) -> None:
+        # Create EGF
+        egf = EGF(
+            source_task_id="task-1",
+            source_content_hash="sha256:" + "a" * 64,
+            source_created_at=1736856000000,
+            max_grade=5,
+            grading_description="Test grading",
+        )
+        egf.add_llm_call(
+            call_id="call_001",
+            timestamp=1736942400000,
+            model="claude",
+            temperature=0.0,
+            max_tokens=100,
+            messages=[{"role": "user", "content": "Test"}],
+            output_content="Response",
+            stop_reason="end_turn",
+            input_tokens=100,
+            output_tokens=50,
+            latency_ms=500,
+        )
+        egf.add_grade_result(
+            submission_id="sub_001",
+            grade=4,
+            grade_distribution=[0.0, 0.0, 0.0, 0.1, 0.8, 0.1],
+            call_ids=["call_001"],
+            graded_at=1736942400000,
+        )
+
+        # Save
+        path = tmp_path / "output.egf"
+        egf.save(path)
+
+        # Reopen and verify
+        with EGF.open(path) as loaded:
+            assert loaded.egf_version == "1.0.0"
+            assert loaded.source.task_id == "task-1"
+            assert len(loaded.llm_calls) == 1
+            assert len(loaded.grades) == 1
+            assert loaded.content_hash is not None
+            assert loaded.created_at is not None
+
+    def test_save_no_grades(self, tmp_path: Path) -> None:
+        egf = EGF(
+            source_task_id="task-1",
+            source_content_hash="sha256:" + "a" * 64,
+            source_created_at=1736856000000,
+            max_grade=5,
+            grading_description="Test",
+        )
+        with pytest.raises(ValueError, match="no grades"):
+            egf.save(tmp_path / "empty.egf")
+
+    def test_save_invalid_distribution(self, tmp_path: Path) -> None:
+        egf = EGF(
+            source_task_id="task-1",
+            source_content_hash="sha256:" + "a" * 64,
+            source_created_at=1736856000000,
+            max_grade=5,
+            grading_description="Test",
+        )
+        egf.add_grade_result(
+            submission_id="sub_001",
+            grade=4,
+            grade_distribution=[0.5, 0.5],  # Wrong length
+            call_ids=[],
+            graded_at=1736942400000,
+        )
+        with pytest.raises(EGFValidationError):
+            egf.save(tmp_path / "invalid.egf")
+
+
+class TestEGFContextManager:
+    """Tests for context manager support."""
+
+    def test_context_manager(self, minimal_egf_path: Path) -> None:
+        with EGF.open(minimal_egf_path) as egf:
+            assert egf.grading_id is not None
+        # After exiting, close() should have been called
+        # We can't easily verify this without mocking
+
+    def test_explicit_close(self, minimal_egf_path: Path) -> None:
+        egf = EGF.open(minimal_egf_path)
+        assert egf.grading_id is not None
+        egf.close()
+        # Calling close again should be safe
+        egf.close()

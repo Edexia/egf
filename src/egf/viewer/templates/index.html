@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EGF Viewer</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            background: #f5f5f5;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        h1, h2, h3 {
+            margin-bottom: 16px;
+        }
+        h1 {
+            color: #1a1a1a;
+            border-bottom: 2px solid #4a90d9;
+            padding-bottom: 8px;
+        }
+        .card {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 16px;
+        }
+        .stat-item {
+            background: #f8f9fa;
+            padding: 16px;
+            border-radius: 6px;
+            text-align: center;
+        }
+        .stat-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #4a90d9;
+        }
+        .stat-label {
+            font-size: 14px;
+            color: #666;
+        }
+        .tabs {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+        .tab {
+            padding: 10px 20px;
+            background: #e9ecef;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background 0.2s;
+        }
+        .tab:hover {
+            background: #dee2e6;
+        }
+        .tab.active {
+            background: #4a90d9;
+            color: white;
+        }
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        th, td {
+            text-align: left;
+            padding: 12px;
+            border-bottom: 1px solid #e9ecef;
+        }
+        th {
+            background: #f8f9fa;
+            font-weight: 600;
+        }
+        tr:hover {
+            background: #f8f9fa;
+        }
+        .clickable {
+            cursor: pointer;
+            color: #4a90d9;
+        }
+        .clickable:hover {
+            text-decoration: underline;
+        }
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+            z-index: 1000;
+        }
+        .modal.active {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .modal-content {
+            background: white;
+            border-radius: 8px;
+            padding: 24px;
+            max-width: 800px;
+            max-height: 80vh;
+            overflow-y: auto;
+            width: 90%;
+        }
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+        .close-btn {
+            background: none;
+            border: none;
+            font-size: 24px;
+            cursor: pointer;
+            color: #666;
+        }
+        .close-btn:hover {
+            color: #333;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 16px;
+            border-radius: 6px;
+            overflow-x: auto;
+            font-size: 13px;
+        }
+        .distribution-bar {
+            display: flex;
+            height: 40px;
+            background: #e9ecef;
+            border-radius: 4px;
+            overflow: hidden;
+            margin: 16px 0;
+        }
+        .distribution-segment {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            color: white;
+            min-width: 2px;
+        }
+        .badge {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+        .badge-success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .badge-error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .info-grid {
+            display: grid;
+            grid-template-columns: 150px 1fr;
+            gap: 8px;
+        }
+        .info-label {
+            font-weight: 600;
+            color: #666;
+        }
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>EGF Viewer</h1>
+
+        <div id="loading" class="loading">Loading...</div>
+
+        <div id="content" style="display: none;">
+            <!-- Summary Card -->
+            <div class="card">
+                <h2>Summary</h2>
+                <div class="info-grid" id="summary-info"></div>
+            </div>
+
+            <!-- Statistics Card -->
+            <div class="card">
+                <h2>Statistics</h2>
+                <div class="stats-grid" id="stats-grid"></div>
+            </div>
+
+            <!-- Tabs -->
+            <div class="card">
+                <div class="tabs">
+                    <button class="tab active" data-tab="grades">Grades</button>
+                    <button class="tab" data-tab="calls">LLM Calls</button>
+                </div>
+
+                <div id="grades" class="tab-content active">
+                    <table id="grades-table">
+                        <thead>
+                            <tr>
+                                <th>Submission ID</th>
+                                <th>Grade</th>
+                                <th>Confidence</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+
+                <div id="calls" class="tab-content">
+                    <table id="calls-table">
+                        <thead>
+                            <tr>
+                                <th>Call ID</th>
+                                <th>Model</th>
+                                <th>Input Tokens</th>
+                                <th>Output Tokens</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Grade Modal -->
+    <div id="grade-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>Grade Details</h3>
+                <button class="close-btn" onclick="closeModal('grade-modal')">&times;</button>
+            </div>
+            <div id="grade-details"></div>
+        </div>
+    </div>
+
+    <!-- Call Modal -->
+    <div id="call-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>LLM Call Details</h3>
+                <button class="close-btn" onclick="closeModal('call-modal')">&times;</button>
+            </div>
+            <div id="call-details"></div>
+        </div>
+    </div>
+
+    <script>
+        let manifestData = null;
+
+        async function fetchJSON(url) {
+            const response = await fetch(url);
+            return response.json();
+        }
+
+        function formatTimestamp(ms) {
+            return new Date(ms).toISOString();
+        }
+
+        function formatNumber(n) {
+            return n.toLocaleString();
+        }
+
+        async function loadData() {
+            try {
+                manifestData = await fetchJSON('/api/manifest');
+                const grades = await fetchJSON('/api/grades');
+                const calls = await fetchJSON('/api/llm_calls');
+
+                renderSummary(manifestData);
+                renderStats(manifestData.statistics);
+                renderGrades(grades);
+                renderCalls(calls);
+
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('content').style.display = 'block';
+            } catch (error) {
+                document.getElementById('loading').textContent = 'Error loading data: ' + error.message;
+            }
+        }
+
+        function renderSummary(data) {
+            const html = `
+                <div class="info-label">Grading ID:</div>
+                <div>${data.grading_id}</div>
+                <div class="info-label">EGF Version:</div>
+                <div>${data.egf_version}</div>
+                <div class="info-label">Created:</div>
+                <div>${formatTimestamp(data.created_at)}</div>
+                <div class="info-label">Source Task:</div>
+                <div>${data.source.task_id}</div>
+                <div class="info-label">Max Grade:</div>
+                <div>${data.source.max_grade}</div>
+            `;
+            document.getElementById('summary-info').innerHTML = html;
+        }
+
+        function renderStats(stats) {
+            const html = `
+                <div class="stat-item">
+                    <div class="stat-value">${stats.submission_count}</div>
+                    <div class="stat-label">Submissions</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">${stats.graded_count}</div>
+                    <div class="stat-label">Graded</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">${stats.submission_count - stats.graded_count}</div>
+                    <div class="stat-label">Failed</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">${stats.total_llm_calls}</div>
+                    <div class="stat-label">LLM Calls</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">${formatNumber(stats.total_input_tokens)}</div>
+                    <div class="stat-label">Input Tokens</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">${formatNumber(stats.total_output_tokens)}</div>
+                    <div class="stat-label">Output Tokens</div>
+                </div>
+            `;
+            document.getElementById('stats-grid').innerHTML = html;
+        }
+
+        function renderGrades(grades) {
+            const tbody = document.querySelector('#grades-table tbody');
+            let html = '';
+
+            for (const g of grades.successful) {
+                html += `
+                    <tr>
+                        <td class="clickable" onclick="showGrade('${g.submission_id}')">${g.submission_id}</td>
+                        <td>${g.grade}/${manifestData.source.max_grade}</td>
+                        <td>${g.confidence ? (g.confidence * 100).toFixed(1) + '%' : '-'}</td>
+                        <td><span class="badge badge-success">Graded</span></td>
+                    </tr>
+                `;
+            }
+
+            for (const g of grades.failed) {
+                html += `
+                    <tr>
+                        <td class="clickable" onclick="showGrade('${g.submission_id}')">${g.submission_id}</td>
+                        <td>-</td>
+                        <td>-</td>
+                        <td><span class="badge badge-error">${g.error_code}</span></td>
+                    </tr>
+                `;
+            }
+
+            tbody.innerHTML = html;
+        }
+
+        function renderCalls(calls) {
+            const tbody = document.querySelector('#calls-table tbody');
+            let html = '';
+
+            for (const c of calls.calls) {
+                html += `
+                    <tr>
+                        <td class="clickable" onclick="showCall('${c.call_id}')">${c.call_id}</td>
+                        <td>${c.model}</td>
+                        <td>${formatNumber(c.input_tokens)}</td>
+                        <td>${formatNumber(c.output_tokens)}</td>
+                    </tr>
+                `;
+            }
+
+            tbody.innerHTML = html;
+        }
+
+        async function showGrade(submissionId) {
+            const grade = await fetchJSON(`/api/grades/${submissionId}`);
+            let html = `
+                <div class="info-grid">
+                    <div class="info-label">Submission ID:</div>
+                    <div>${grade.submission_id}</div>
+            `;
+
+            if (grade.failed) {
+                html += `
+                    <div class="info-label">Status:</div>
+                    <div><span class="badge badge-error">Failed</span></div>
+                    <div class="info-label">Error Code:</div>
+                    <div>${grade.error.code}</div>
+                    <div class="info-label">Error Message:</div>
+                    <div>${grade.error.message}</div>
+                `;
+            } else {
+                html += `
+                    <div class="info-label">Grade:</div>
+                    <div>${grade.grade}/${manifestData.source.max_grade}</div>
+                    <div class="info-label">Confidence:</div>
+                    <div>${grade.confidence ? (grade.confidence * 100).toFixed(1) + '%' : '-'}</div>
+                    <div class="info-label">Graded At:</div>
+                    <div>${formatTimestamp(grade.graded_at)}</div>
+                `;
+
+                if (grade.justification) {
+                    html += `
+                        <div class="info-label">Justification:</div>
+                        <div>${grade.justification}</div>
+                    `;
+                }
+
+                html += `</div>`;
+
+                // Distribution visualization
+                if (grade.grade_distribution) {
+                    html += `<h4 style="margin-top: 16px;">Grade Distribution</h4>`;
+                    html += `<div class="distribution-bar">`;
+                    const maxProb = Math.max(...grade.grade_distribution);
+                    grade.grade_distribution.forEach((prob, i) => {
+                        const width = prob * 100;
+                        const hue = (i / (grade.grade_distribution.length - 1)) * 120;
+                        if (width > 0.5) {
+                            html += `<div class="distribution-segment" style="width: ${width}%; background: hsl(${hue}, 60%, 50%);" title="Grade ${i}: ${(prob * 100).toFixed(1)}%">${i}</div>`;
+                        }
+                    });
+                    html += `</div>`;
+                }
+            }
+
+            html += `
+                <div class="info-label" style="margin-top: 16px;">Call IDs:</div>
+                <div>${grade.call_ids.join(', ') || 'None'}</div>
+            `;
+
+            document.getElementById('grade-details').innerHTML = html;
+            document.getElementById('grade-modal').classList.add('active');
+        }
+
+        async function showCall(callId) {
+            const call = await fetchJSON(`/api/llm_calls/${callId}`);
+            const html = `
+                <div class="info-grid">
+                    <div class="info-label">Call ID:</div>
+                    <div>${call.call_id}</div>
+                    <div class="info-label">Model:</div>
+                    <div>${call.model}</div>
+                    <div class="info-label">Timestamp:</div>
+                    <div>${formatTimestamp(call.timestamp)}</div>
+                    <div class="info-label">Temperature:</div>
+                    <div>${call.parameters.temperature}</div>
+                    <div class="info-label">Max Tokens:</div>
+                    <div>${call.parameters.max_tokens}</div>
+                    <div class="info-label">Latency:</div>
+                    <div>${formatNumber(call.usage.latency_ms)} ms</div>
+                    <div class="info-label">Input Tokens:</div>
+                    <div>${formatNumber(call.usage.input_tokens)}</div>
+                    <div class="info-label">Output Tokens:</div>
+                    <div>${formatNumber(call.usage.output_tokens)}</div>
+                </div>
+
+                ${call.input.system ? `<h4 style="margin-top: 16px;">System Prompt</h4><pre>${escapeHtml(call.input.system)}</pre>` : ''}
+
+                <h4 style="margin-top: 16px;">Messages</h4>
+                ${call.input.messages.map(m => `
+                    <p><strong>${m.role}:</strong></p>
+                    <pre>${escapeHtml(m.content)}</pre>
+                `).join('')}
+
+                <h4 style="margin-top: 16px;">Output (${call.output.stop_reason})</h4>
+                <pre>${escapeHtml(call.output.content)}</pre>
+            `;
+
+            document.getElementById('call-details').innerHTML = html;
+            document.getElementById('call-modal').classList.add('active');
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.remove('active');
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Tab switching
+        document.querySelectorAll('.tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+                document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+                tab.classList.add('active');
+                document.getElementById(tab.dataset.tab).classList.add('active');
+            });
+        });
+
+        // Close modal on outside click
+        document.querySelectorAll('.modal').forEach(modal => {
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) {
+                    modal.classList.remove('active');
+                }
+            });
+        });
+
+        // Load data on page load
+        loadData();
+    </script>
+</body>
+</html>
