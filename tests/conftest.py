@@ -410,6 +410,118 @@ def ephemeral_egf_dir(minimal_egf_data: dict[str, Any], tmp_path: Path) -> Path:
 
 
 @pytest.fixture
+def egf_with_all_failed_grades_path(tmp_path: Path) -> Path:
+    """Create EGF with only failed grades (no successful grades)."""
+    path = tmp_path / "all_failed.egf"
+    manifest = {
+        "egf_version": "1.0.0",
+        "grading_id": "7c9e6679-7425-40de-944b-e07fc1f90ae9",
+        "created_at": 1736942400000,
+        "source": {
+            "task_id": "550e8400-e29b-41d4-a716-446655440000",
+            "content_hash": "sha256:" + "a" * 64,
+            "created_at": 1736856000000,
+            "max_grade": 5,
+        },
+        "grading_config": {"description": "All failed"},
+        "statistics": {
+            "submission_count": 1,
+            "graded_count": 0,
+            "total_llm_calls": 1,
+            "total_input_tokens": 100,
+            "total_output_tokens": 50,
+        },
+        "content_hash": "sha256:" + "d" * 64,
+    }
+    llm_call = {
+        "call_id": "call_001",
+        "timestamp": 1736942400000,
+        "model": "test-model",
+        "parameters": {"temperature": 0.0, "max_tokens": 100},
+        "input": {"messages": [{"role": "user", "content": "test"}]},
+        "output": {"content": "error", "stop_reason": "end_turn"},
+        "usage": {"input_tokens": 100, "output_tokens": 50, "latency_ms": 500},
+    }
+    failed_grade = {
+        "submission_id": "sub_001",
+        "grade": None,
+        "confidence": None,
+        "grade_distribution": None,
+        "justification": None,
+        "call_ids": ["call_001"],
+        "graded_at": None,
+        "error": {
+            "code": "content_policy_violation",
+            "message": "Content triggered safety filters",
+            "fatal": True,
+        },
+        "metadata": {},
+    }
+    grade_index = {"submission_ids": [], "failed_ids": ["sub_001"]}
+    with ZipFile(path, "w") as zf:
+        zf.writestr("manifest.json", json.dumps(manifest))
+        zf.writestr("llm_calls/_index.json", json.dumps({"call_ids": ["call_001"]}))
+        zf.writestr("llm_calls/call_001.json", json.dumps(llm_call))
+        zf.writestr("grades/_index.json", json.dumps(grade_index))
+        zf.writestr("grades/sub_001.json", json.dumps(failed_grade))
+    return path
+
+
+@pytest.fixture
+def egf_with_empty_distribution_path(tmp_path: Path) -> Path:
+    """Create EGF where a grade has an empty distribution (edge case)."""
+    path = tmp_path / "empty_dist.egf"
+    manifest = {
+        "egf_version": "1.0.0",
+        "grading_id": "7c9e6679-7425-40de-944b-e07fc1f90aea",
+        "created_at": 1736942400000,
+        "source": {
+            "task_id": "550e8400-e29b-41d4-a716-446655440000",
+            "content_hash": "sha256:" + "a" * 64,
+            "created_at": 1736856000000,
+            "max_grade": 5,
+        },
+        "grading_config": {"description": "Empty dist test"},
+        "statistics": {
+            "submission_count": 1,
+            "graded_count": 1,
+            "total_llm_calls": 1,
+            "total_input_tokens": 100,
+            "total_output_tokens": 50,
+        },
+        "content_hash": "sha256:" + "e" * 64,
+    }
+    llm_call = {
+        "call_id": "call_001",
+        "timestamp": 1736942400000,
+        "model": "test-model",
+        "parameters": {"temperature": 0.0, "max_tokens": 100},
+        "input": {"messages": [{"role": "user", "content": "test"}]},
+        "output": {"content": "response", "stop_reason": "end_turn"},
+        "usage": {"input_tokens": 100, "output_tokens": 50, "latency_ms": 500},
+    }
+    # Grade with empty distribution list
+    grade = {
+        "submission_id": "sub_001",
+        "grade": 4,
+        "confidence": 0.9,
+        "grade_distribution": [],  # Empty distribution
+        "justification": "Good",
+        "call_ids": ["call_001"],
+        "graded_at": 1736942450000,
+        "metadata": {},
+    }
+    grade_index = {"submission_ids": ["sub_001"], "failed_ids": []}
+    with ZipFile(path, "w") as zf:
+        zf.writestr("manifest.json", json.dumps(manifest))
+        zf.writestr("llm_calls/_index.json", json.dumps({"call_ids": ["call_001"]}))
+        zf.writestr("llm_calls/call_001.json", json.dumps(llm_call))
+        zf.writestr("grades/_index.json", json.dumps(grade_index))
+        zf.writestr("grades/sub_001.json", json.dumps(grade))
+    return path
+
+
+@pytest.fixture
 def ephemeral_egf_dir_with_failed(
     egf_with_failed_grade_data: dict[str, Any], tmp_path: Path
 ) -> Path:

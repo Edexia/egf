@@ -144,6 +144,77 @@ def create_api_router(egf_path: Path, is_directory: bool = False) -> APIRouter:
                 )
             return {"calls": calls}
 
+    @router.get("/noise_analysis")
+    async def get_noise_analysis() -> dict[str, Any]:
+        """Compute LLM noise analysis with recentered distributions.
+
+        For each graded sample, recenter the grade_distribution around the mode.
+        Then aggregate by final grade to create histograms.
+        Returns both per-grade histograms and a total aggregate.
+        """
+        with _open_egf() as egf:
+            max_grade = egf.source.max_grade
+
+            # Collect all recentered distributions, grouped by final grade
+            by_grade: dict[int, list[dict[int, float]]] = {
+                g: [] for g in range(max_grade + 1)
+            }
+            all_samples: list[dict[int, float]] = []
+
+            for grade_result in egf.successful_grades:
+                dist = grade_result.grade_distribution
+                if not dist:
+                    continue
+
+                # Find the mode (index of maximum probability)
+                mode_idx = max(range(len(dist)), key=lambda i: dist[i])
+
+                # Recenter: create a mapping from offset to probability
+                recentered: dict[int, float] = {}
+                for i, prob in enumerate(dist):
+                    offset = i - mode_idx
+                    recentered[offset] = prob
+
+                by_grade[grade_result.grade].append(recentered)
+                all_samples.append(recentered)
+
+            # Aggregate recentered distributions for each grade
+            def aggregate_distributions(
+                samples: list[dict[int, float]],
+            ) -> dict[int, float]:
+                if not samples:
+                    return {}
+                # Sum probabilities at each offset, then average
+                offset_sums: dict[int, float] = {}
+                for sample in samples:
+                    for offset, prob in sample.items():
+                        offset_sums[offset] = offset_sums.get(offset, 0.0) + prob
+                # Average
+                return {
+                    offset: total / len(samples)
+                    for offset, total in sorted(offset_sums.items())
+                }
+
+            per_grade: dict[str, dict[str, float]] = {}
+            for grade, samples in by_grade.items():
+                if samples:  # Only include grades with samples
+                    agg = aggregate_distributions(samples)
+                    # Convert int keys to strings for JSON
+                    per_grade[str(grade)] = {str(k): v for k, v in agg.items()}
+
+            total_aggregate = aggregate_distributions(all_samples)
+            total_aggregate_str = {str(k): v for k, v in total_aggregate.items()}
+
+            return {
+                "max_grade": max_grade,
+                "per_grade": per_grade,
+                "total": total_aggregate_str,
+                "sample_counts": {
+                    str(g): len(samples) for g, samples in by_grade.items()
+                },
+                "total_sample_count": len(all_samples),
+            }
+
     @router.get("/llm_calls/{call_id}")
     async def get_llm_call(call_id: str) -> dict[str, Any]:
         """Get full LLM call details."""

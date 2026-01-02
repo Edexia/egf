@@ -149,6 +149,10 @@ egf view <file> [-p <port>] [--no-browser]
   - Complete input (system prompt and messages)
   - Full output text
   - Token usage and latency
+- Noise analysis tab showing LLM uncertainty:
+  - Aggregate distribution of probability mass relative to mode
+  - Per-grade breakdowns showing how concentrated or spread the LLM's confidence is
+  - Total aggregate across all graded samples
 
 **Example:**
 

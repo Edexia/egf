@@ -230,3 +230,99 @@ class TestViewerEphemeralMode:
         assert len(data["successful"]) == 1
         assert len(data["failed"]) == 1
         assert data["failed"][0]["error_code"] == "content_policy_violation"
+
+
+class TestViewerNoiseAnalysisEndpoint:
+    """Tests for /api/noise_analysis endpoint."""
+
+    def test_noise_analysis_basic(self, minimal_egf_path: Path) -> None:
+        """Test noise analysis with a single grade."""
+        app = create_app(minimal_egf_path)
+        client = TestClient(app)
+        response = client.get("/api/noise_analysis")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["max_grade"] == 5
+        assert data["total_sample_count"] == 1
+        assert "per_grade" in data
+        assert "total" in data
+        assert "sample_counts" in data
+
+        # The mode is at index 4 (probability 0.85)
+        # Offsets should be: -4 (0.0), -3 (0.0), -2 (0.0), -1 (0.05), 0 (0.85), +1 (0.1)
+        # Only non-zero values are relevant in the aggregation
+        assert "4" in data["per_grade"]  # Grade 4 has one sample
+        assert data["sample_counts"]["4"] == 1
+
+        # Check total aggregate contains mode offset
+        assert "0" in data["total"]
+
+    def test_noise_analysis_recentered_values(self, minimal_egf_path: Path) -> None:
+        """Test that distributions are correctly recentered around the mode."""
+        app = create_app(minimal_egf_path)
+        client = TestClient(app)
+        response = client.get("/api/noise_analysis")
+
+        assert response.status_code == 200
+        data = response.json()
+
+        # Distribution is [0.0, 0.0, 0.0, 0.05, 0.85, 0.1]
+        # Mode is at index 4 (value 0.85)
+        # Recentered offsets: {-4: 0.0, -3: 0.0, -2: 0.0, -1: 0.05, 0: 0.85, 1: 0.1}
+        total = data["total"]
+        assert float(total["0"]) == 0.85  # Mode
+        assert float(total["-1"]) == 0.05  # One below mode
+        assert float(total["1"]) == 0.1  # One above mode
+
+    def test_noise_analysis_excludes_failed(
+        self, egf_with_failed_grade_path: Path
+    ) -> None:
+        """Test that failed grades are excluded from noise analysis."""
+        app = create_app(egf_with_failed_grade_path)
+        client = TestClient(app)
+        response = client.get("/api/noise_analysis")
+
+        assert response.status_code == 200
+        data = response.json()
+        # Only 1 successful grade, failed grade should be excluded
+        assert data["total_sample_count"] == 1
+
+    def test_noise_analysis_ephemeral_mode(self, ephemeral_egf_dir: Path) -> None:
+        """Test noise analysis works with ephemeral mode."""
+        app = create_app(ephemeral_egf_dir)
+        client = TestClient(app)
+        response = client.get("/api/noise_analysis")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total_sample_count"] == 1
+        assert "0" in data["total"]
+
+    def test_noise_analysis_no_successful_grades(
+        self, egf_with_all_failed_grades_path: Path
+    ) -> None:
+        """Test noise analysis when all grades are failed."""
+        app = create_app(egf_with_all_failed_grades_path)
+        client = TestClient(app)
+        response = client.get("/api/noise_analysis")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total_sample_count"] == 0
+        assert data["total"] == {}
+        assert data["per_grade"] == {}
+
+    def test_noise_analysis_empty_distribution(
+        self, egf_with_empty_distribution_path: Path
+    ) -> None:
+        """Test noise analysis skips grades with empty distributions."""
+        app = create_app(egf_with_empty_distribution_path)
+        client = TestClient(app)
+        response = client.get("/api/noise_analysis")
+
+        assert response.status_code == 200
+        data = response.json()
+        # Empty distribution is skipped, so no samples
+        assert data["total_sample_count"] == 0
+        assert data["total"] == {}

@@ -198,6 +198,93 @@
             padding: 40px;
             color: #666;
         }
+        /* Noise Analysis Histogram Styles */
+        .histogram-section {
+            margin-bottom: 32px;
+        }
+        .histogram-title {
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: #333;
+        }
+        .histogram-subtitle {
+            font-size: 13px;
+            color: #666;
+            margin-bottom: 12px;
+        }
+        .histogram-container {
+            background: #f8f9fa;
+            border-radius: 6px;
+            padding: 16px;
+            overflow-x: auto;
+        }
+        .histogram {
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            height: 200px;
+            gap: 2px;
+            min-width: fit-content;
+        }
+        .histogram-bar-wrapper {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .histogram-bar {
+            width: 32px;
+            min-height: 1px;
+            transition: height 0.3s ease;
+            border-radius: 3px 3px 0 0;
+        }
+        .histogram-bar:hover {
+            opacity: 0.8;
+        }
+        .histogram-bar.mode {
+            background: #4a90d9;
+        }
+        .histogram-bar.positive {
+            background: #5cb85c;
+        }
+        .histogram-bar.negative {
+            background: #d9534f;
+        }
+        .histogram-label {
+            font-size: 11px;
+            color: #666;
+            margin-top: 4px;
+            text-align: center;
+        }
+        .histogram-value {
+            font-size: 10px;
+            color: #333;
+            margin-bottom: 2px;
+            font-weight: 500;
+        }
+        .noise-summary {
+            margin-bottom: 24px;
+            padding: 16px;
+            background: #e3f2fd;
+            border-radius: 6px;
+        }
+        .noise-summary-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: #1565c0;
+        }
+        .grade-histograms {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 24px;
+        }
+        .no-data {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+            font-style: italic;
+        }
     </style>
 </head>
 <body>
@@ -224,6 +311,7 @@
                 <div class="tabs">
                     <button class="tab active" data-tab="grades">Grades</button>
                     <button class="tab" data-tab="calls">LLM Calls</button>
+                    <button class="tab" data-tab="noise">Noise Analysis</button>
                 </div>
 
                 <div id="grades" class="tab-content active">
@@ -252,6 +340,12 @@
                         </thead>
                         <tbody></tbody>
                     </table>
+                </div>
+
+                <div id="noise" class="tab-content">
+                    <div id="noise-content">
+                        <p class="loading">Loading noise analysis...</p>
+                    </div>
                 </div>
             </div>
         </div>
@@ -306,11 +400,116 @@
                 renderGrades(grades);
                 renderCalls(calls);
 
+                // Load noise analysis in background
+                loadNoiseAnalysis();
+
                 document.getElementById('loading').style.display = 'none';
                 document.getElementById('content').style.display = 'block';
             } catch (error) {
                 document.getElementById('loading').textContent = 'Error loading data: ' + error.message;
             }
+        }
+
+        async function loadNoiseAnalysis() {
+            try {
+                const noiseData = await fetchJSON('/api/noise_analysis');
+                renderNoiseAnalysis(noiseData);
+            } catch (error) {
+                document.getElementById('noise-content').innerHTML =
+                    '<p class="no-data">Error loading noise analysis: ' + error.message + '</p>';
+            }
+        }
+
+        function renderHistogram(distribution, containerId) {
+            // Parse offset keys and sort them
+            const offsets = Object.keys(distribution).map(k => parseInt(k)).sort((a, b) => a - b);
+            if (offsets.length === 0) {
+                return '<p class="no-data">No data available</p>';
+            }
+
+            // Find max probability for scaling
+            const maxProb = Math.max(...offsets.map(o => distribution[String(o)]));
+
+            let html = '<div class="histogram">';
+            for (const offset of offsets) {
+                const prob = distribution[String(offset)];
+                const heightPct = maxProb > 0 ? (prob / maxProb) * 100 : 0;
+                const displayProb = (prob * 100).toFixed(1);
+
+                let barClass = 'histogram-bar';
+                if (offset === 0) {
+                    barClass += ' mode';
+                } else if (offset > 0) {
+                    barClass += ' positive';
+                } else {
+                    barClass += ' negative';
+                }
+
+                const label = offset === 0 ? 'Mode' : (offset > 0 ? '+' + offset : String(offset));
+
+                html += `
+                    <div class="histogram-bar-wrapper">
+                        <div class="histogram-value">${displayProb}%</div>
+                        <div class="${barClass}"
+                             style="height: ${heightPct}%;"
+                             title="Offset ${label}: ${displayProb}%"></div>
+                        <div class="histogram-label">${label}</div>
+                    </div>
+                `;
+            }
+            html += '</div>';
+            return html;
+        }
+
+        function renderNoiseAnalysis(data) {
+            if (data.total_sample_count === 0) {
+                document.getElementById('noise-content').innerHTML =
+                    '<p class="no-data">No graded samples available for noise analysis</p>';
+                return;
+            }
+
+            let html = '';
+
+            // Total aggregate section (shown first, at the top)
+            html += `
+                <div class="noise-summary">
+                    <div class="noise-summary-title">Total Aggregate (All Grades)</div>
+                    <div class="histogram-subtitle">
+                        Aggregated noise distribution across all ${data.total_sample_count} graded samples.
+                        Shows how probability mass is distributed relative to the mode (most likely grade) for each sample.
+                    </div>
+                    <div class="histogram-container">
+                        ${renderHistogram(data.total, 'total-histogram')}
+                    </div>
+                </div>
+            `;
+
+            // Per-grade histograms
+            html += '<h3 style="margin-bottom: 16px;">By Grade</h3>';
+            html += '<div class="grade-histograms">';
+
+            // Get grades in sorted order
+            const grades = Object.keys(data.per_grade).map(g => parseInt(g)).sort((a, b) => a - b);
+
+            for (const grade of grades) {
+                const gradeStr = String(grade);
+                const sampleCount = data.sample_counts[gradeStr] || 0;
+                const distribution = data.per_grade[gradeStr];
+
+                html += `
+                    <div class="histogram-section">
+                        <div class="histogram-title">Grade ${grade}/${data.max_grade}</div>
+                        <div class="histogram-subtitle">${sampleCount} sample${sampleCount !== 1 ? 's' : ''}</div>
+                        <div class="histogram-container">
+                            ${renderHistogram(distribution, 'histogram-' + grade)}
+                        </div>
+                    </div>
+                `;
+            }
+
+            html += '</div>';
+
+            document.getElementById('noise-content').innerHTML = html;
         }
 
         function renderSummary(data) {

@@ -85,7 +85,7 @@ from egf.types import (
     UnixMillis,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 EGF_VERSION = "1.0.0"
 
 __all__ = [
