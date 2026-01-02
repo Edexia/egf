@@ -13,7 +13,7 @@ uv add egf
 For development:
 
 ```bash
-git clone https://github.com/10decikelvin/egf.git
+git clone https://github.com/Edexia/egf.git
 cd egf
 uv sync --dev
 ```

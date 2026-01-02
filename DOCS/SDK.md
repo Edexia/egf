@@ -5,7 +5,7 @@ Python SDK for creating, reading, and validating Edexia Grading File (.egf) arch
 ## Installation
 
 ```bash
-uv add git+https://github.com/10decikelvin/egf
+uv add git+https://github.com/Edexia/egf
 ```
 
 ## Quick Start

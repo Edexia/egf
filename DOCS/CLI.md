@@ -5,7 +5,7 @@ Command-line interface for working with Edexia Grading File (.egf) archives.
 ## Installation
 
 ```bash
-uv add git+https://github.com/10decikelvin/egf
+uv add git+https://github.com/Edexia/egf
 ```
 
 ## Commands

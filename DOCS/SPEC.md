@@ -180,7 +180,7 @@ The combined length of submission_ids and failed_ids must equal graded_count + (
 - **justification** (`string | null`, optional): Human-readable explanation for the grade.
 - **call_ids** (`CallId[]` [6]): Array of call_id values from llm_calls/ that contributed to this grade. Enables full traceability.
 - **graded_at** (`UnixMillis` [6]): Unix millisecond timestamp when grading completed for this submission.
-- **metadata** (`Record<string, unknown>`): Object for strategy-specific metadata (e.g., intermediate grades from ensemble methods).
+- **metadata** (`Record<string, unknown>`): Object for strategy-specific metadata (e.g., intermediate grades from ensemble methods). **WARNING: Metadata MUST NOT contain ground truth grades or any data derived from ground truth. EGF files contain only LLM-predicted outputs. Ground truth belongs exclusively in the source EDF file. Including ground truth in EGF metadata could lead to data leakage and invalidate evaluation results.**
 
 **Grade Distribution Semantics:**
 
@@ -623,6 +623,19 @@ Implementations must not use these keys for custom purposes.
 ### 9.3 Custom Metadata
 
 The `metadata` field in grade files (grades/{submission_id}.json) is designated for implementation-specific data. Implementations may store arbitrary JSON values here without coordination.
+
+**⚠️ CRITICAL: Ground Truth Prohibition**
+
+The metadata field MUST NOT contain:
+- Ground truth grades from the source EDF
+- Human-assigned grades or scores
+- Any data derived from or correlated with ground truth
+- Pre-computed accuracy metrics that embed ground truth
+
+EGF files are designed to store **LLM-predicted outputs only**. Ground truth data belongs exclusively in the source EDF. Mixing ground truth into EGF metadata compromises the integrity of evaluation pipelines and can lead to:
+- Data leakage during model training or prompt optimization
+- Inflated accuracy metrics from inadvertent ground truth exposure
+- Invalidated research results
 
 For manifest-level custom data, implementations should use the `x-` prefix convention:
 

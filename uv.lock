@@ -158,7 +158,7 @@ toml = [
 [[package]]
 name = "edf"
 version = "0.3.0"
-source = { git = "https://github.com/10decikelvin/edf#622f1083424bdc1259fecadd685fe20d9dcd32b2" }
+source = { git = "https://github.com/Edexia/edf#1306d3a01f23d6ee4b42aae7039c5915149123bc" }
 dependencies = [
     { name = "pydantic" },
 ]
@@ -188,9 +188,9 @@ edf = [
 
 [package.metadata]
 requires-dist = [
-    { name = "edf", git = "https://github.com/10decikelvin/edf" },
-    { name = "edf", marker = "extra == 'dev'", git = "https://github.com/10decikelvin/edf" },
-    { name = "edf", marker = "extra == 'edf'", git = "https://github.com/10decikelvin/edf" },
+    { name = "edf", git = "https://github.com/Edexia/edf" },
+    { name = "edf", marker = "extra == 'dev'", git = "https://github.com/Edexia/edf" },
+    { name = "edf", marker = "extra == 'edf'", git = "https://github.com/Edexia/edf" },
     { name = "fastapi", specifier = ">=0.100.0" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.24.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.0.0" },
