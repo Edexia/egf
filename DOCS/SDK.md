@@ -157,11 +157,72 @@ print(f"Max Grade: {egf.max_grade}")
 
 ---
 
+##### `EGF.from_directory()`
+
+```python
+@classmethod
+def from_directory(
+    path: str | Path,
+    dangerously_load_unzipped_egf: bool = False,
+) -> EGF
+```
+
+Load an EGF from an unzipped directory (ephemeral mode).
+
+Creates an ephemeral EGF with a sentinel `grading_id`. The EGF cannot be traced back to any versioned source. Useful for development, debugging, and API testing.
+
+**Parameters:**
+- `path` - Path to unzipped EGF directory (containing manifest.json)
+- `dangerously_load_unzipped_egf` - Must be True to acknowledge risks
+
+**Returns:** An ephemeral EGF instance
+
+**Raises:**
+- `ValueError` - If `dangerously_load_unzipped_egf` is not True
+- `EGFStructureError` - If directory structure is invalid
+
+**Example:**
+
+```python
+from egf import EGF, EPHEMERAL_GRADING_ID
+
+# Load from unzipped directory
+egf = EGF.from_directory("./my_egf_dir", dangerously_load_unzipped_egf=True)
+
+# Check if ephemeral
+print(egf.is_ephemeral)  # True
+print(egf.grading_id == EPHEMERAL_GRADING_ID)  # True
+
+# Ephemeral EGFs have no hash or timestamp
+print(egf.content_hash)  # None
+print(egf.created_at)  # None
+
+# Saving generates a new UUID
+egf.save("output.egf")  # Prints warning, generates new grading_id
+print(egf.is_ephemeral)  # False
+```
+
+**Directory Structure:**
+
+```
+egf_dir/
+├── manifest.json
+├── llm_calls/
+│   ├── _index.json
+│   └── {call_id}.json
+└── grades/
+    ├── _index.json
+    └── {submission_id}.json
+```
+
+---
+
 #### Properties
 
 | Property | Type | Description |
 |----------|------|-------------|
 | `egf_version` | `str` | EGF format version |
+| `is_ephemeral` | `bool` | True if loaded from unzipped directory |
 | `grading_id` | `str` | UUID for this grading run |
 | `created_at` | `int \| None` | Unix millisecond timestamp (None until saved) |
 | `content_hash` | `str \| None` | SHA-256 content hash (None until saved) |
@@ -397,6 +458,20 @@ Close the underlying ZIP file (for files opened with `EGF.open()`).
 
 ## Data Classes
 
+### `Manifest`
+
+Complete manifest.json structure.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `egf_version` | `str` | EGF format version |
+| `grading_id` | `str` | UUID for this grading run |
+| `created_at` | `int` | Unix milliseconds timestamp |
+| `source` | `Source` | Source EDF metadata |
+| `grading_config` | `GradingConfig` | Grading configuration |
+| `statistics` | `Statistics` | Computed statistics |
+| `content_hash` | `str` | SHA-256 content hash |
+
 ### `Source`
 
 Source EDF metadata.
@@ -442,6 +517,46 @@ Complete record of an LLM API call.
 | `output` | `LLMOutput` | Output (content + stop_reason) |
 | `usage` | `LLMUsage` | Token usage and latency |
 
+### `LLMParameters`
+
+LLM call parameters.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `temperature` | `float` | Sampling temperature |
+| `max_tokens` | `int` | Maximum tokens in response |
+| `top_p` | `float \| None` | Nucleus sampling parameter |
+| `extra` | `dict` | Additional provider-specific parameters |
+
+### `LLMInput`
+
+LLM call input.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `messages` | `list[Message]` | List of chat messages |
+| `system` | `str \| None` | Optional system prompt |
+
+### `LLMOutput`
+
+LLM call output.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `content` | `str` | Complete response text |
+| `stop_reason` | `str` | Why generation stopped |
+
+### `LLMUsage`
+
+Token and latency usage.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `input_tokens` | `int` | Tokens in the input |
+| `output_tokens` | `int` | Tokens in the output |
+| `latency_ms` | `int` | Round-trip time in milliseconds |
+| `extra` | `dict` | Additional provider-specific usage metrics |
+
 ### `GradeResult`
 
 Successful grade result.
@@ -477,6 +592,32 @@ Error information for failed grades.
 | `code` | `str` | Machine-readable error code |
 | `message` | `str` | Human-readable description |
 | `fatal` | `bool` | Whether error is recoverable |
+
+### `Message`
+
+Chat message used in LLM input.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `role` | `str` | Message role ("user" or "assistant") |
+| `content` | `str` | Message content |
+
+### `LLMCallIndex`
+
+Index of LLM calls (from `llm_calls/_index.json`).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `call_ids` | `list[str]` | List of all LLM call IDs |
+
+### `GradeIndex`
+
+Index of grades (from `grades/_index.json`).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `submission_ids` | `list[str]` | IDs of successfully graded submissions |
+| `failed_ids` | `list[str]` | IDs of failed grading attempts |
 
 ---
 
@@ -549,6 +690,38 @@ from egf import (
     Grade,             # int - Value in [0, max_grade]
     ProbabilityDistribution,  # list[float]
 )
+```
+
+---
+
+## Constants
+
+```python
+from egf import __version__, EGF_VERSION, EPHEMERAL_GRADING_ID
+
+print(f"Package version: {__version__}")   # e.g., "0.2.0"
+print(f"Format version: {EGF_VERSION}")    # "1.0.0"
+```
+
+| Constant | Type | Description |
+|----------|------|-------------|
+| `__version__` | `str` | Package version (follows semver) |
+| `EGF_VERSION` | `str` | EGF file format version |
+| `EPHEMERAL_GRADING_ID` | `str` | Sentinel UUID for ephemeral EGFs (`"00000000-0000-0000-0000-000000000000"`) |
+
+### `EPHEMERAL_GRADING_ID`
+
+Sentinel UUID for ephemeral EGFs loaded from unzipped directories:
+
+```python
+from egf import EPHEMERAL_GRADING_ID
+
+# Value: "00000000-0000-0000-0000-000000000000"
+print(EPHEMERAL_GRADING_ID)
+
+# Check if an EGF is ephemeral
+if egf.grading_id == EPHEMERAL_GRADING_ID:
+    print("This is an ephemeral EGF")
 ```
 
 ---

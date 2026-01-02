@@ -146,3 +146,87 @@ class TestViewerLLMCallsEndpoint:
         assert response.status_code == 200
         data = response.json()
         assert data["parameters"]["top_p"] == 0.95
+
+
+class TestViewerEphemeralMode:
+    """Tests for viewer with ephemeral (directory) mode."""
+
+    def test_create_app_with_directory(self, ephemeral_egf_dir: Path) -> None:
+        """Viewer can be created with a directory path."""
+        app = create_app(ephemeral_egf_dir)
+        assert app.title == "EGF Viewer"
+        assert app.state.is_directory is True
+
+    def test_create_app_with_file(self, minimal_egf_path: Path) -> None:
+        """Viewer sets is_directory=False for file paths."""
+        app = create_app(minimal_egf_path)
+        assert app.state.is_directory is False
+
+    def test_manifest_endpoint_ephemeral(self, ephemeral_egf_dir: Path) -> None:
+        """Manifest endpoint works with ephemeral mode."""
+        app = create_app(ephemeral_egf_dir)
+        client = TestClient(app)
+        response = client.get("/api/manifest")
+
+        assert response.status_code == 200
+        data = response.json()
+        # Ephemeral EGF has sentinel grading_id
+        assert data["grading_id"] == "00000000-0000-0000-0000-000000000000"
+        assert data["created_at"] is None
+        assert data["content_hash"] is None
+
+    def test_grades_endpoint_ephemeral(self, ephemeral_egf_dir: Path) -> None:
+        """Grades endpoint works with ephemeral mode."""
+        app = create_app(ephemeral_egf_dir)
+        client = TestClient(app)
+        response = client.get("/api/grades")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data["successful"]) == 1
+        assert data["successful"][0]["submission_id"] == "sub_001"
+
+    def test_grade_details_endpoint_ephemeral(self, ephemeral_egf_dir: Path) -> None:
+        """Grade details endpoint works with ephemeral mode."""
+        app = create_app(ephemeral_egf_dir)
+        client = TestClient(app)
+        response = client.get("/api/grades/sub_001")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["grade"] == 4
+
+    def test_llm_calls_endpoint_ephemeral(self, ephemeral_egf_dir: Path) -> None:
+        """LLM calls endpoint works with ephemeral mode."""
+        app = create_app(ephemeral_egf_dir)
+        client = TestClient(app)
+        response = client.get("/api/llm_calls")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data["calls"]) == 1
+        assert data["calls"][0]["call_id"] == "call_001"
+
+    def test_llm_call_details_endpoint_ephemeral(self, ephemeral_egf_dir: Path) -> None:
+        """LLM call details endpoint works with ephemeral mode."""
+        app = create_app(ephemeral_egf_dir)
+        client = TestClient(app)
+        response = client.get("/api/llm_calls/call_001")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["model"] == "test-model"
+
+    def test_ephemeral_with_failed_grades(
+        self, ephemeral_egf_dir_with_failed: Path
+    ) -> None:
+        """Ephemeral mode works with failed grades."""
+        app = create_app(ephemeral_egf_dir_with_failed)
+        client = TestClient(app)
+        response = client.get("/api/grades")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data["successful"]) == 1
+        assert len(data["failed"]) == 1
+        assert data["failed"][0]["error_code"] == "content_policy_violation"

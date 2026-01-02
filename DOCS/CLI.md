@@ -97,6 +97,7 @@ egf validate <file> [--edf <edf_path>]
    - task_id matches source EDF
    - content_hash matches source EDF
    - created_at matches source EDF
+   - max_grade matches source EDF
    - All submission_ids exist in source EDF
 
 **Example:**

@@ -373,3 +373,76 @@ def sample_edf_path(tmp_path: Path) -> Path:
 
     edf.save(path)
     return path
+
+
+@pytest.fixture
+def ephemeral_egf_dir(minimal_egf_data: dict[str, Any], tmp_path: Path) -> Path:
+    """Create an unzipped EGF directory structure for ephemeral mode testing."""
+    egf_dir = tmp_path / "ephemeral_egf"
+    egf_dir.mkdir()
+
+    # Write manifest.json
+    (egf_dir / "manifest.json").write_text(
+        json.dumps(minimal_egf_data["manifest"]), encoding="utf-8"
+    )
+
+    # Create llm_calls directory and files
+    llm_dir = egf_dir / "llm_calls"
+    llm_dir.mkdir()
+    (llm_dir / "_index.json").write_text(
+        json.dumps(minimal_egf_data["llm_index"]), encoding="utf-8"
+    )
+    (llm_dir / "call_001.json").write_text(
+        json.dumps(minimal_egf_data["llm_call"]), encoding="utf-8"
+    )
+
+    # Create grades directory and files
+    grades_dir = egf_dir / "grades"
+    grades_dir.mkdir()
+    (grades_dir / "_index.json").write_text(
+        json.dumps(minimal_egf_data["grade_index"]), encoding="utf-8"
+    )
+    (grades_dir / "sub_001.json").write_text(
+        json.dumps(minimal_egf_data["grade"]), encoding="utf-8"
+    )
+
+    return egf_dir
+
+
+@pytest.fixture
+def ephemeral_egf_dir_with_failed(
+    egf_with_failed_grade_data: dict[str, Any], tmp_path: Path
+) -> Path:
+    """Create an unzipped EGF directory with a failed grade."""
+    egf_dir = tmp_path / "ephemeral_egf_failed"
+    egf_dir.mkdir()
+    data = egf_with_failed_grade_data
+
+    # Write manifest.json
+    (egf_dir / "manifest.json").write_text(
+        json.dumps(data["manifest"]), encoding="utf-8"
+    )
+
+    # Create llm_calls directory and files
+    llm_dir = egf_dir / "llm_calls"
+    llm_dir.mkdir()
+    (llm_dir / "_index.json").write_text(
+        json.dumps(data["llm_index"]), encoding="utf-8"
+    )
+    for call in data["llm_calls"]:
+        (llm_dir / f"{call['call_id']}.json").write_text(
+            json.dumps(call), encoding="utf-8"
+        )
+
+    # Create grades directory and files
+    grades_dir = egf_dir / "grades"
+    grades_dir.mkdir()
+    (grades_dir / "_index.json").write_text(
+        json.dumps(data["grade_index"]), encoding="utf-8"
+    )
+    for grade in data["grades"]:
+        (grades_dir / f"{grade['submission_id']}.json").write_text(
+            json.dumps(grade), encoding="utf-8"
+        )
+
+    return egf_dir

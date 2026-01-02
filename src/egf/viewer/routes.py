@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from fastapi import APIRouter, HTTPException
 
@@ -11,21 +12,35 @@ from egf.core import EGF
 from egf.models import FailedGradeResult
 
 
-def create_api_router(egf_path: Path) -> APIRouter:
+def create_api_router(egf_path: Path, is_directory: bool = False) -> APIRouter:
     """Create API router with EGF data endpoints.
 
     Args:
-        egf_path: Path to the EGF file.
+        egf_path: Path to the EGF file or unzipped directory.
+        is_directory: Whether egf_path is a directory (ephemeral mode).
 
     Returns:
         Configured APIRouter.
     """
     router = APIRouter()
 
+    @contextmanager
+    def _open_egf() -> Iterator[EGF]:
+        """Open EGF from file or directory."""
+        if is_directory:
+            egf = EGF.from_directory(egf_path, dangerously_load_unzipped_egf=True)
+            try:
+                yield egf
+            finally:
+                egf.close()
+        else:
+            with EGF.open(egf_path, validate=False) as egf:
+                yield egf
+
     @router.get("/manifest")
     async def get_manifest() -> dict[str, Any]:
         """Get manifest data."""
-        with EGF.open(egf_path, validate=False) as egf:
+        with _open_egf() as egf:
             stats = egf.statistics
             return {
                 "egf_version": egf.egf_version,
@@ -53,7 +68,7 @@ def create_api_router(egf_path: Path) -> APIRouter:
     @router.get("/grades")
     async def list_grades() -> dict[str, Any]:
         """List all grade results (summary)."""
-        with EGF.open(egf_path, validate=False) as egf:
+        with _open_egf() as egf:
             successful = []
             for g in egf.successful_grades:
                 successful.append(
@@ -81,7 +96,7 @@ def create_api_router(egf_path: Path) -> APIRouter:
     @router.get("/grades/{submission_id}")
     async def get_grade(submission_id: str) -> dict[str, Any]:
         """Get full grade details for a submission."""
-        with EGF.open(egf_path, validate=False) as egf:
+        with _open_egf() as egf:
             try:
                 grade = egf.get_grade(submission_id)
             except KeyError:
@@ -115,7 +130,7 @@ def create_api_router(egf_path: Path) -> APIRouter:
     @router.get("/llm_calls")
     async def list_llm_calls() -> dict[str, Any]:
         """List all LLM calls (summary)."""
-        with EGF.open(egf_path, validate=False) as egf:
+        with _open_egf() as egf:
             calls = []
             for c in egf.llm_calls:
                 calls.append(
@@ -132,7 +147,7 @@ def create_api_router(egf_path: Path) -> APIRouter:
     @router.get("/llm_calls/{call_id}")
     async def get_llm_call(call_id: str) -> dict[str, Any]:
         """Get full LLM call details."""
-        with EGF.open(egf_path, validate=False) as egf:
+        with _open_egf() as egf:
             try:
                 call = egf.get_llm_call(call_id)
             except KeyError:

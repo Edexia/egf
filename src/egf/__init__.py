@@ -49,7 +49,7 @@ Example usage:
     egf = EGF.reference_edf("task.edf", "Grading description")
 """
 
-from egf.core import EGF
+from egf.core import EGF, EPHEMERAL_GRADING_ID
 from egf.exceptions import (
     EGFConsistencyError,
     EGFError,
@@ -85,7 +85,7 @@ from egf.types import (
     UnixMillis,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 EGF_VERSION = "1.0.0"
 
 __all__ = [
@@ -125,4 +125,5 @@ __all__ = [
     # Constants
     "__version__",
     "EGF_VERSION",
+    "EPHEMERAL_GRADING_ID",
 ]

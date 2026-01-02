@@ -38,6 +38,10 @@ from egf.validation import (
 )
 
 
+# Sentinel UUID for ephemeral EGFs (loaded from unzipped directories)
+EPHEMERAL_GRADING_ID = "00000000-0000-0000-0000-000000000000"
+
+
 class EGF:
     """Main class for creating, reading, and validating EGF files.
 
@@ -212,6 +216,96 @@ class EGF:
                 grading_description=grading_description,
             )
 
+    @classmethod
+    def from_directory(
+        cls,
+        path: str | Path,
+        dangerously_load_unzipped_egf: bool = False,
+    ) -> EGF:
+        """Load an EGF from an unzipped directory.
+
+        Creates an ephemeral EGF with a sentinel grading_id.
+        The EGF cannot be traced back to any versioned source.
+        Useful for development and testing.
+
+        Args:
+            path: Path to unzipped EGF directory (containing manifest.json).
+            dangerously_load_unzipped_egf: Must be True to acknowledge risks.
+
+        Returns:
+            An ephemeral EGF instance.
+
+        Raises:
+            ValueError: If dangerously_load_unzipped_egf is not True.
+            EGFStructureError: If directory structure is invalid.
+        """
+        if not dangerously_load_unzipped_egf:
+            raise ValueError(
+                "Loading unzipped EGFs bypasses integrity checks and versioning. "
+                "Set dangerously_load_unzipped_egf=True to proceed."
+            )
+
+        path = Path(path)
+        if not path.is_dir():
+            raise EGFStructureError(f"Not a directory: {path}")
+
+        # Check required files
+        manifest_path = path / "manifest.json"
+        if not manifest_path.exists():
+            raise EGFStructureError(f"Missing manifest.json in {path}")
+
+        llm_index_path = path / "llm_calls" / "_index.json"
+        if not llm_index_path.exists():
+            raise EGFStructureError(f"Missing llm_calls/_index.json in {path}")
+
+        grades_index_path = path / "grades" / "_index.json"
+        if not grades_index_path.exists():
+            raise EGFStructureError(f"Missing grades/_index.json in {path}")
+
+        # Load manifest
+        manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = Manifest.from_dict(manifest_data)
+
+        # Create ephemeral instance
+        instance = cls(
+            source_task_id=manifest.source.task_id,
+            source_content_hash=manifest.source.content_hash,
+            source_created_at=manifest.source.created_at,
+            max_grade=manifest.source.max_grade,
+            grading_description=manifest.grading_config.description,
+            grading_id=EPHEMERAL_GRADING_ID,
+            egf_version=manifest.egf_version,
+        )
+        instance._created_at = None  # Ephemeral EGFs have no created_at
+        instance._content_hash = None  # No hash for ephemeral EGFs
+        instance._is_read_mode = True
+
+        # Load LLM calls
+        call_index_data = json.loads(llm_index_path.read_text(encoding="utf-8"))
+        for call_id in call_index_data.get("call_ids", []):
+            call_path = path / "llm_calls" / f"{call_id}.json"
+            if not call_path.exists():
+                raise EGFStructureError(f"Missing llm_calls/{call_id}.json in {path}")
+            call_data = json.loads(call_path.read_text(encoding="utf-8"))
+            instance._llm_calls[call_id] = LLMCall.from_dict(call_data)
+
+        # Load grades
+        grade_index_data = json.loads(grades_index_path.read_text(encoding="utf-8"))
+        all_ids = grade_index_data.get("submission_ids", []) + grade_index_data.get(
+            "failed_ids", []
+        )
+        for sub_id in all_ids:
+            grade_path = path / "grades" / f"{sub_id}.json"
+            if not grade_path.exists():
+                raise EGFStructureError(f"Missing grades/{sub_id}.json in {path}")
+            grade_data = json.loads(grade_path.read_text(encoding="utf-8"))
+            if FailedGradeResult.is_failed(grade_data):
+                instance._grades[sub_id] = FailedGradeResult.from_dict(grade_data)
+            else:
+                instance._grades[sub_id] = GradeResult.from_dict(grade_data)
+
+        return instance
+
     # =========================================================================
     # Properties
     # =========================================================================
@@ -298,6 +392,11 @@ class EGF:
     def submission_ids(self) -> list[str]:
         """All submission IDs."""
         return list(self._grades.keys())
+
+    @property
+    def is_ephemeral(self) -> bool:
+        """True if this EGF was loaded from an unzipped directory."""
+        return self._grading_id == EPHEMERAL_GRADING_ID
 
     # =========================================================================
     # Add Methods
@@ -571,6 +670,9 @@ class EGF:
         Computes content_hash and created_at timestamp.
         Validates before saving.
 
+        If saving an ephemeral EGF (loaded from directory), a new UUID
+        will be auto-generated, and a warning will be printed.
+
         Args:
             path: Output file path.
 
@@ -580,6 +682,18 @@ class EGF:
         """
         if not self._grades:
             raise ValueError("Cannot save EGF with no grades")
+
+        # Auto-generate UUID for ephemeral EGFs
+        if self.is_ephemeral:
+            import sys
+
+            new_id = str(uuid.uuid4())
+            print(
+                f"Warning: Saving ephemeral EGF. "
+                f"Generated new grading_id: {new_id}",
+                file=sys.stderr,
+            )
+            self._grading_id = new_id
 
         # Set timestamp
         self._created_at = int(time.time() * 1000)

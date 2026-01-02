@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from egf import EGF, EGFStructureError, EGFValidationError
+from egf import EGF, EGFStructureError, EGFValidationError, EPHEMERAL_GRADING_ID
 
 
 class TestEGFConstruction:
@@ -476,3 +476,172 @@ class TestEGFContextManager:
         egf.close()
         # Calling close again should be safe
         egf.close()
+
+
+class TestEGFFromDirectory:
+    """Tests for EGF.from_directory() ephemeral mode."""
+
+    def test_from_directory_requires_flag(self, ephemeral_egf_dir: Path) -> None:
+        """from_directory requires dangerously_load_unzipped_egf=True."""
+        with pytest.raises(ValueError, match="dangerously_load_unzipped_egf"):
+            EGF.from_directory(ephemeral_egf_dir)
+
+    def test_from_directory_loads_data(self, ephemeral_egf_dir: Path) -> None:
+        """from_directory successfully loads unzipped EGF."""
+        egf = EGF.from_directory(ephemeral_egf_dir, dangerously_load_unzipped_egf=True)
+        try:
+            assert egf.egf_version == "1.0.0"
+            assert len(egf.llm_calls) == 1
+            assert len(egf.grades) == 1
+            assert egf.grades[0].grade == 4
+        finally:
+            egf.close()
+
+    def test_from_directory_sets_ephemeral_id(self, ephemeral_egf_dir: Path) -> None:
+        """from_directory sets grading_id to sentinel value."""
+        egf = EGF.from_directory(ephemeral_egf_dir, dangerously_load_unzipped_egf=True)
+        try:
+            assert egf.grading_id == EPHEMERAL_GRADING_ID
+            assert egf.grading_id == "00000000-0000-0000-0000-000000000000"
+        finally:
+            egf.close()
+
+    def test_from_directory_clears_hash_and_timestamp(
+        self, ephemeral_egf_dir: Path
+    ) -> None:
+        """Ephemeral EGFs have no content_hash or created_at."""
+        egf = EGF.from_directory(ephemeral_egf_dir, dangerously_load_unzipped_egf=True)
+        try:
+            assert egf.content_hash is None
+            assert egf.created_at is None
+        finally:
+            egf.close()
+
+    def test_from_directory_with_failed_grades(
+        self, ephemeral_egf_dir_with_failed: Path
+    ) -> None:
+        """from_directory loads failed grades correctly."""
+        egf = EGF.from_directory(
+            ephemeral_egf_dir_with_failed, dangerously_load_unzipped_egf=True
+        )
+        try:
+            assert len(egf.successful_grades) == 1
+            assert len(egf.failed_grades) == 1
+            assert egf.failed_grades[0].error.code == "content_policy_violation"
+        finally:
+            egf.close()
+
+    def test_from_directory_not_a_directory(self, minimal_egf_path: Path) -> None:
+        """from_directory raises error for files."""
+        with pytest.raises(EGFStructureError, match="Not a directory"):
+            EGF.from_directory(minimal_egf_path, dangerously_load_unzipped_egf=True)
+
+    def test_from_directory_missing_manifest(self, tmp_path: Path) -> None:
+        """from_directory raises error for missing manifest."""
+        egf_dir = tmp_path / "empty_dir"
+        egf_dir.mkdir()
+        with pytest.raises(EGFStructureError, match="Missing manifest.json"):
+            EGF.from_directory(egf_dir, dangerously_load_unzipped_egf=True)
+
+    def test_from_directory_missing_llm_index(self, tmp_path: Path) -> None:
+        """from_directory raises error for missing llm_calls index."""
+        egf_dir = tmp_path / "partial_dir"
+        egf_dir.mkdir()
+        (egf_dir / "manifest.json").write_text('{"egf_version": "1.0.0"}')
+        with pytest.raises(EGFStructureError, match="Missing llm_calls/_index.json"):
+            EGF.from_directory(egf_dir, dangerously_load_unzipped_egf=True)
+
+    def test_from_directory_missing_grades_index(self, tmp_path: Path) -> None:
+        """from_directory raises error for missing grades index."""
+        egf_dir = tmp_path / "partial_dir"
+        egf_dir.mkdir()
+        (egf_dir / "manifest.json").write_text('{"egf_version": "1.0.0"}')
+        llm_dir = egf_dir / "llm_calls"
+        llm_dir.mkdir()
+        (llm_dir / "_index.json").write_text('{"call_ids": []}')
+        with pytest.raises(EGFStructureError, match="Missing grades/_index.json"):
+            EGF.from_directory(egf_dir, dangerously_load_unzipped_egf=True)
+
+    def test_from_directory_missing_llm_call_file(
+        self, ephemeral_egf_dir: Path
+    ) -> None:
+        """from_directory raises error for missing LLM call file."""
+        # Add a call_id that doesn't have a corresponding file
+        import json
+
+        llm_index_path = ephemeral_egf_dir / "llm_calls" / "_index.json"
+        llm_index_path.write_text(json.dumps({"call_ids": ["nonexistent_call"]}))
+        with pytest.raises(EGFStructureError, match="Missing llm_calls/nonexistent"):
+            EGF.from_directory(ephemeral_egf_dir, dangerously_load_unzipped_egf=True)
+
+    def test_from_directory_missing_grade_file(self, ephemeral_egf_dir: Path) -> None:
+        """from_directory raises error for missing grade file."""
+        import json
+
+        grade_index_path = ephemeral_egf_dir / "grades" / "_index.json"
+        grade_index_path.write_text(
+            json.dumps({"submission_ids": ["nonexistent_sub"], "failed_ids": []})
+        )
+        with pytest.raises(EGFStructureError, match="Missing grades/nonexistent"):
+            EGF.from_directory(ephemeral_egf_dir, dangerously_load_unzipped_egf=True)
+
+
+class TestEGFIsEphemeral:
+    """Tests for is_ephemeral property."""
+
+    def test_is_ephemeral_for_directory(self, ephemeral_egf_dir: Path) -> None:
+        """is_ephemeral returns True for directory-loaded EGFs."""
+        egf = EGF.from_directory(ephemeral_egf_dir, dangerously_load_unzipped_egf=True)
+        try:
+            assert egf.is_ephemeral is True
+        finally:
+            egf.close()
+
+    def test_is_ephemeral_for_file(self, minimal_egf_path: Path) -> None:
+        """is_ephemeral returns False for file-loaded EGFs."""
+        with EGF.open(minimal_egf_path) as egf:
+            assert egf.is_ephemeral is False
+
+    def test_is_ephemeral_for_new_egf(self) -> None:
+        """is_ephemeral returns False for newly created EGFs."""
+        egf = EGF(
+            source_task_id="task-1",
+            source_content_hash="sha256:" + "a" * 64,
+            source_created_at=1736856000000,
+            max_grade=5,
+            grading_description="Test",
+        )
+        assert egf.is_ephemeral is False
+
+
+class TestEGFSaveEphemeral:
+    """Tests for saving ephemeral EGFs."""
+
+    def test_save_ephemeral_generates_new_id(
+        self, ephemeral_egf_dir: Path, tmp_path: Path, capsys
+    ) -> None:
+        """Saving an ephemeral EGF generates a new grading_id."""
+        egf = EGF.from_directory(ephemeral_egf_dir, dangerously_load_unzipped_egf=True)
+        assert egf.is_ephemeral is True
+        old_id = egf.grading_id
+
+        output_path = tmp_path / "saved.egf"
+        egf.save(output_path)
+
+        # Check warning was printed
+        captured = capsys.readouterr()
+        assert "Warning: Saving ephemeral EGF" in captured.err
+        assert "Generated new grading_id" in captured.err
+
+        # ID should have changed
+        assert egf.grading_id != old_id
+        assert egf.grading_id != EPHEMERAL_GRADING_ID
+        assert len(egf.grading_id) == 36  # UUID length
+
+        # No longer ephemeral after save
+        assert egf.is_ephemeral is False
+
+        # Reopen and verify
+        with EGF.open(output_path) as loaded:
+            assert loaded.grading_id == egf.grading_id
+            assert loaded.is_ephemeral is False
