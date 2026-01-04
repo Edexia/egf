@@ -15,6 +15,8 @@ from edf import EDF as SourceEDF  # noqa: N811
 from egf.exceptions import EGFStructureError, EGFValidationError
 from egf.hash import compute_content_hash
 from egf.models import (
+    Comparison,
+    ComparisonIndex,
     FailedGradeResult,
     GradeError,
     GradeIndex,
@@ -103,6 +105,7 @@ class EGF:
         self._grading_config = GradingConfig(description=grading_description)
 
         self._llm_calls: dict[str, LLMCall] = {}
+        self._comparisons: dict[str, Comparison] = {}
         self._grades: dict[str, GradeResult | FailedGradeResult] = {}
 
         self._zipfile: ZipFile | None = None
@@ -174,6 +177,13 @@ class EGF:
                 instance._grades[sub_id] = FailedGradeResult.from_dict(grade_data)
             else:
                 instance._grades[sub_id] = GradeResult.from_dict(grade_data)
+
+        # Load comparisons (backwards compatible - folder may not exist)
+        if "comparisons/_index.json" in zf.namelist():
+            comp_index_data = json.loads(zf.read("comparisons/_index.json"))
+            for comp_id in comp_index_data.get("comparison_ids", []):
+                comp_data = json.loads(zf.read(f"comparisons/{comp_id}.json"))
+                instance._comparisons[comp_id] = Comparison.from_dict(comp_data)
 
         # Full validation
         if validate:
@@ -304,6 +314,19 @@ class EGF:
             else:
                 instance._grades[sub_id] = GradeResult.from_dict(grade_data)
 
+        # Load comparisons (backwards compatible - folder may not exist)
+        comp_index_path = path / "comparisons" / "_index.json"
+        if comp_index_path.exists():
+            comp_index_data = json.loads(comp_index_path.read_text(encoding="utf-8"))
+            for comp_id in comp_index_data.get("comparison_ids", []):
+                comp_path = path / "comparisons" / f"{comp_id}.json"
+                if not comp_path.exists():
+                    raise EGFStructureError(
+                        f"Missing comparisons/{comp_id}.json in {path}"
+                    )
+                comp_data = json.loads(comp_path.read_text(encoding="utf-8"))
+                instance._comparisons[comp_id] = Comparison.from_dict(comp_data)
+
         return instance
 
     # =========================================================================
@@ -361,6 +384,7 @@ class EGF:
             total_llm_calls=len(self._llm_calls),
             total_input_tokens=total_input_tokens,
             total_output_tokens=total_output_tokens,
+            total_comparisons=len(self._comparisons),
         )
 
     @property
@@ -372,6 +396,16 @@ class EGF:
     def call_ids(self) -> list[str]:
         """All LLM call IDs."""
         return list(self._llm_calls.keys())
+
+    @property
+    def comparisons(self) -> list[Comparison]:
+        """All comparisons."""
+        return list(self._comparisons.values())
+
+    @property
+    def comparison_ids(self) -> list[str]:
+        """All comparison IDs."""
+        return list(self._comparisons.keys())
 
     @property
     def grades(self) -> list[GradeResult | FailedGradeResult]:
@@ -477,6 +511,60 @@ class EGF:
         self._llm_calls[call_id] = call
         return self
 
+    def add_comparison(
+        self,
+        comparison_id: str,
+        submission_a: str,
+        submission_b: str,
+        winner: str | None,
+        call_ids: list[str],
+        compared_at: int,
+        *,
+        confidence: float | None = None,
+        justification: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> EGF:
+        """Add a pairwise comparison record.
+
+        Args:
+            comparison_id: Unique identifier for this comparison.
+            submission_a: First submission ID in the comparison.
+            submission_b: Second submission ID in the comparison.
+            winner: "a", "b", "tie", or None if undetermined.
+            call_ids: LLM call IDs that contributed to this comparison.
+            compared_at: Unix millisecond timestamp when comparison completed.
+            confidence: Optional confidence score in [0, 1].
+            justification: Optional human-readable explanation.
+            metadata: Optional comparison-specific metadata.
+
+        Returns:
+            self for chaining.
+
+        Raises:
+            ValueError: If comparison_id already exists or winner is invalid.
+        """
+        if comparison_id in self._comparisons:
+            raise ValueError(f"Comparison ID already exists: {comparison_id}")
+
+        if winner is not None and winner not in ("a", "b", "tie"):
+            raise ValueError(
+                f"Invalid winner value: {winner}. Must be 'a', 'b', 'tie', or None"
+            )
+
+        comparison = Comparison(
+            comparison_id=comparison_id,
+            submission_a=submission_a,
+            submission_b=submission_b,
+            winner=winner,
+            call_ids=call_ids,
+            compared_at=compared_at,
+            confidence=confidence,
+            justification=justification,
+            metadata=metadata or {},
+        )
+        self._comparisons[comparison_id] = comparison
+        return self
+
     def add_grade_result(
         self,
         submission_id: str,
@@ -488,6 +576,7 @@ class EGF:
         confidence: float | None = None,
         justification: str | None = None,
         metadata: dict[str, Any] | None = None,
+        comparison_ids: list[str] | None = None,
     ) -> EGF:
         """Add a successful grade result.
 
@@ -500,6 +589,7 @@ class EGF:
             confidence: Optional confidence score in [0, 1].
             justification: Optional human-readable explanation.
             metadata: Optional strategy-specific metadata.
+            comparison_ids: Optional comparison IDs that contributed to this grade.
 
         Returns:
             self for chaining.
@@ -519,6 +609,7 @@ class EGF:
             confidence=confidence,
             justification=justification,
             metadata=metadata or {},
+            comparison_ids=comparison_ids or [],
         )
         self._grades[submission_id] = result
         return self
@@ -532,6 +623,7 @@ class EGF:
         fatal: bool = True,
         *,
         metadata: dict[str, Any] | None = None,
+        comparison_ids: list[str] | None = None,
     ) -> EGF:
         """Add a failed grade result.
 
@@ -542,6 +634,7 @@ class EGF:
             error_message: Human-readable error description.
             fatal: Whether the error is recoverable.
             metadata: Optional metadata.
+            comparison_ids: Optional comparison IDs attempted before failure.
 
         Returns:
             self for chaining.
@@ -561,6 +654,7 @@ class EGF:
                 fatal=fatal,
             ),
             metadata=metadata or {},
+            comparison_ids=comparison_ids or [],
         )
         self._grades[submission_id] = result
         return self
@@ -584,6 +678,22 @@ class EGF:
         if call_id not in self._llm_calls:
             raise KeyError(f"LLM call not found: {call_id}")
         return self._llm_calls[call_id]
+
+    def get_comparison(self, comparison_id: str) -> Comparison:
+        """Get comparison by ID.
+
+        Args:
+            comparison_id: The comparison identifier.
+
+        Returns:
+            The Comparison object.
+
+        Raises:
+            KeyError: If comparison_id not found.
+        """
+        if comparison_id not in self._comparisons:
+            raise KeyError(f"Comparison not found: {comparison_id}")
+        return self._comparisons[comparison_id]
 
     def get_grade(self, submission_id: str) -> GradeResult | FailedGradeResult:
         """Get grade result by submission ID.
@@ -627,6 +737,7 @@ class EGF:
                 if isinstance(g, FailedGradeResult)
             ],
         )
+        comp_index = ComparisonIndex(comparison_ids=list(self._comparisons.keys()))
 
         # Build manifest for validation
         stats = self.statistics
@@ -647,6 +758,8 @@ class EGF:
                 call_index,
                 grade_index,
                 list(self._grades.values()),
+                comp_index,
+                list(self._comparisons.values()),
             )
         )
 
@@ -731,6 +844,19 @@ class EGF:
             for sub_id, grade in self._grades.items():
                 zf.writestr(f"grades/{sub_id}.json", json.dumps(grade.to_dict()))
 
+            # Write comparisons (if any)
+            if self._comparisons:
+                comp_index = ComparisonIndex(
+                    comparison_ids=list(self._comparisons.keys())
+                )
+                zf.writestr(
+                    "comparisons/_index.json", json.dumps(comp_index.to_dict())
+                )
+                for comp_id, comp in self._comparisons.items():
+                    zf.writestr(
+                        f"comparisons/{comp_id}.json", json.dumps(comp.to_dict())
+                    )
+
         # Compute content hash
         buffer.seek(0)
         with ZipFile(buffer, "r") as zf:
@@ -770,6 +896,19 @@ class EGF:
             # Write grades
             for sub_id, grade in self._grades.items():
                 zf.writestr(f"grades/{sub_id}.json", json.dumps(grade.to_dict()))
+
+            # Write comparisons (if any)
+            if self._comparisons:
+                comp_index = ComparisonIndex(
+                    comparison_ids=list(self._comparisons.keys())
+                )
+                zf.writestr(
+                    "comparisons/_index.json", json.dumps(comp_index.to_dict())
+                )
+                for comp_id, comp in self._comparisons.items():
+                    zf.writestr(
+                        f"comparisons/{comp_id}.json", json.dumps(comp.to_dict())
+                    )
 
     def close(self) -> None:
         """Close underlying ZIP file if reading."""

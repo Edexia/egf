@@ -164,6 +164,8 @@ egf.save("output.egf")  # Prints warning, generates new grading_id
 | `successful_grades` | `list[GradeResult]` | Successfully graded submissions |
 | `failed_grades` | `list[FailedGradeResult]` | Failed grading attempts |
 | `submission_ids` | `list[str]` | All submission IDs |
+| `comparisons` | `list[Comparison]` | All comparison records |
+| `comparison_ids` | `list[str]` | All comparison IDs |
 
 ---
 
@@ -228,6 +230,7 @@ def add_grade_result(
     confidence: float | None = None,
     justification: str | None = None,
     metadata: dict[str, Any] | None = None,
+    comparison_ids: list[str] | None = None,
 ) -> EGF
 ```
 
@@ -242,6 +245,7 @@ Add a successful grade result. Returns self for method chaining.
 - `confidence` - Optional confidence score in [0, 1]
 - `justification` - Optional human-readable explanation
 - `metadata` - Optional strategy-specific metadata
+- `comparison_ids` - Optional list of comparison IDs that contributed to this grade
 
 **Raises:** `ValueError` if submission_id already exists
 
@@ -258,6 +262,7 @@ def add_failed_grade(
     fatal: bool = True,
     *,
     metadata: dict[str, Any] | None = None,
+    comparison_ids: list[str] | None = None,
 ) -> EGF
 ```
 
@@ -270,8 +275,47 @@ Add a failed grade result. Returns self for method chaining.
 - `error_message` - Human-readable error description
 - `fatal` - Whether the error is recoverable (default: True)
 - `metadata` - Optional metadata
+- `comparison_ids` - Optional list of comparison IDs attempted before failure
 
 **Raises:** `ValueError` if submission_id already exists
+
+---
+
+### add_comparison()
+
+```python
+def add_comparison(
+    comparison_id: str,
+    submission_a: str,
+    submission_b: str,
+    winner: str | None,
+    call_ids: list[str],
+    compared_at: int,
+    *,
+    confidence: float | None = None,
+    justification: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> EGF
+```
+
+Add a pairwise comparison record. Returns self for method chaining.
+
+**Parameters:**
+- `comparison_id` - Unique identifier for this comparison
+- `submission_a` - First submission identifier (not validated against EDF)
+- `submission_b` - Second submission identifier (not validated against EDF)
+- `winner` - "a", "b", "tie", or None (inconclusive)
+- `call_ids` - LLM call IDs that produced this comparison
+- `compared_at` - Unix millisecond timestamp when comparison completed
+- `confidence` - Optional confidence score in [0, 1]
+- `justification` - Optional reasoning for the comparison result
+- `metadata` - Optional algorithm-specific metadata
+
+**Raises:**
+- `ValueError` if comparison_id already exists
+- `ValueError` if winner is not "a", "b", "tie", or None
+
+**Note:** `submission_a` and `submission_b` can reference external anchors not in the EDF.
 
 ---
 
@@ -296,6 +340,18 @@ def get_grade(submission_id: str) -> GradeResult | FailedGradeResult
 Get grade result by submission ID.
 
 **Raises:** `KeyError` if submission_id not found
+
+---
+
+### get_comparison()
+
+```python
+def get_comparison(comparison_id: str) -> Comparison
+```
+
+Get comparison by ID.
+
+**Raises:** `KeyError` if comparison_id not found
 
 ---
 

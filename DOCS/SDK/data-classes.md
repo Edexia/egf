@@ -50,6 +50,7 @@ Computed grading statistics.
 | `total_llm_calls` | `int` | Total LLM API calls made |
 | `total_input_tokens` | `int` | Sum of input tokens |
 | `total_output_tokens` | `int` | Sum of output tokens |
+| `total_comparisons` | `int` | Total pairwise comparisons (default: 0) |
 
 ---
 
@@ -136,6 +137,7 @@ Successful grade result.
 | `confidence` | `float \| None` | Confidence score [0, 1] |
 | `justification` | `str \| None` | Human-readable explanation |
 | `metadata` | `dict` | Strategy-specific metadata |
+| `comparison_ids` | `list[str]` | Contributing comparisons (default: []) |
 
 ### FailedGradeResult
 
@@ -147,6 +149,7 @@ Failed grading attempt.
 | `call_ids` | `list[str]` | LLM calls attempted |
 | `error` | `GradeError` | Error details |
 | `metadata` | `dict` | Additional metadata |
+| `comparison_ids` | `list[str]` | Comparisons attempted (default: []) |
 
 ### GradeError
 
@@ -178,3 +181,33 @@ Index of grades (from `grades/_index.json`).
 |-------|------|-------------|
 | `submission_ids` | `list[str]` | IDs of successfully graded submissions |
 | `failed_ids` | `list[str]` | IDs of failed grading attempts |
+
+### ComparisonIndex
+
+Index of comparisons (from `comparisons/_index.json`).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `comparison_ids` | `list[str]` | List of all comparison IDs |
+
+---
+
+## Comparison Classes
+
+### Comparison
+
+Pairwise comparison record.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `comparison_id` | `str` | Unique identifier |
+| `submission_a` | `str` | First submission identifier |
+| `submission_b` | `str` | Second submission identifier |
+| `winner` | `str \| None` | "a", "b", "tie", or None |
+| `call_ids` | `list[str]` | LLM calls that produced this comparison |
+| `compared_at` | `int` | Unix milliseconds timestamp |
+| `confidence` | `float \| None` | Confidence score [0, 1] |
+| `justification` | `str \| None` | Reasoning for the comparison result |
+| `metadata` | `dict` | Algorithm-specific metadata |
+
+**Note:** `submission_a` and `submission_b` are not validated against the EDF. This allows comparing against external anchors (reference essays, synthetic exemplars, or submissions from other datasets).

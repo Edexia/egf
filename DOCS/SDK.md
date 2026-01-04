@@ -128,6 +128,52 @@ with EGF.open("grading.egf") as egf:
         print(f"Tokens: {call.usage.input_tokens} in, {call.usage.output_tokens} out")
 ```
 
+### 6. Comparison-based grading
+
+```python
+from egf import EGF
+
+egf = EGF.reference_edf("task.edf", "Anchor-based grading")
+
+# Add comparison against an anchor (anchor not required to be in EDF)
+egf.add_comparison(
+    comparison_id="comp_001",
+    submission_a="student_a",
+    submission_b="anchor_grade_15",
+    winner="b",
+    call_ids=["call_010"],
+    compared_at=1736942400000,
+    confidence=0.85,
+    justification="Anchor demonstrates stronger argument structure",
+)
+
+# Reference comparisons in grade result
+egf.add_grade_result(
+    submission_id="student_a",
+    grade=12,
+    grade_distribution=[0.0] * 11 + [0.2, 0.6, 0.2] + [0.0] * 7,
+    call_ids=["call_010"],
+    graded_at=1736942500000,
+    comparison_ids=["comp_001"],  # Link to comparisons
+)
+
+egf.save("grading.egf")
+```
+
+### 7. Read comparisons
+
+```python
+with EGF.open("grading.egf") as egf:
+    for comp in egf.comparisons:
+        print(f"{comp.submission_a} vs {comp.submission_b}: winner={comp.winner}")
+
+    # Access via grade
+    grade = egf.get_grade("student_a")
+    for comp_id in grade.comparison_ids:
+        comp = egf.get_comparison(comp_id)
+        print(f"Compared against: {comp.submission_b}")
+```
+
 ---
 
 ## Class Overview
@@ -142,6 +188,8 @@ with EGF.open("grading.egf") as egf:
 | `GradeResult` | Successful grade |
 | `FailedGradeResult` | Failed grade |
 | `GradeError` | Error details |
+| `Comparison` | Pairwise comparison record |
+| `ComparisonIndex` | Comparison index |
 
 ---
 

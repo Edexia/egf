@@ -409,3 +409,201 @@ class TestValidateAllDistributions:
         errors = validate_all_distributions(grades, 5)
         assert len(errors) == 1
         assert "sub_002" in errors[0]
+
+
+class TestValidateComparisons:
+    """Tests for comparison validation."""
+
+    def _make_manifest(self, total_comparisons: int = 0) -> Manifest:
+        return Manifest(
+            egf_version="1.0.0",
+            grading_id="test-id",
+            created_at=1736942400000,
+            source=Source(
+                task_id="task-1",
+                content_hash="sha256:" + "a" * 64,
+                created_at=1736856000000,
+                max_grade=5,
+            ),
+            grading_config=GradingConfig(description="Test"),
+            statistics=Statistics(
+                submission_count=1,
+                graded_count=1,
+                total_llm_calls=1,
+                total_input_tokens=100,
+                total_output_tokens=50,
+                total_comparisons=total_comparisons,
+            ),
+            content_hash="sha256:" + "b" * 64,
+        )
+
+    def test_comparison_count_mismatch(self) -> None:
+        from egf.models import ComparisonIndex
+
+        manifest = self._make_manifest(total_comparisons=2)
+        call_index = LLMCallIndex(call_ids=["call_001"])
+        grade_index = GradeIndex(submission_ids=["sub_001"], failed_ids=[])
+        grades: list[GradeResult | FailedGradeResult] = [
+            GradeResult(
+                submission_id="sub_001",
+                grade=4,
+                grade_distribution=[0.0] * 4 + [1.0, 0.0],
+                call_ids=["call_001"],
+                graded_at=1736942400000,
+            )
+        ]
+        comp_index = ComparisonIndex(comparison_ids=["comp_001"])  # Only 1
+
+        errors = validate_consistency(
+            manifest, call_index, grade_index, grades, comp_index, []
+        )
+        assert any("Comparison count mismatch" in e for e in errors)
+
+    def test_comparison_references_invalid_call(self) -> None:
+        from egf.models import Comparison, ComparisonIndex
+
+        manifest = self._make_manifest(total_comparisons=1)
+        call_index = LLMCallIndex(call_ids=["call_001"])
+        grade_index = GradeIndex(submission_ids=["sub_001"], failed_ids=[])
+        grades: list[GradeResult | FailedGradeResult] = [
+            GradeResult(
+                submission_id="sub_001",
+                grade=4,
+                grade_distribution=[0.0] * 4 + [1.0, 0.0],
+                call_ids=["call_001"],
+                graded_at=1736942400000,
+            )
+        ]
+        comp_index = ComparisonIndex(comparison_ids=["comp_001"])
+        comparisons = [
+            Comparison(
+                comparison_id="comp_001",
+                submission_a="sub_001",
+                submission_b="sub_002",
+                winner="a",
+                call_ids=["invalid_call"],  # Invalid
+                compared_at=1736942400000,
+            )
+        ]
+
+        errors = validate_consistency(
+            manifest, call_index, grade_index, grades, comp_index, comparisons
+        )
+        assert any("references unknown call_id" in e for e in errors)
+
+    def test_grade_references_invalid_comparison(self) -> None:
+        from egf.models import ComparisonIndex
+
+        manifest = self._make_manifest(total_comparisons=0)
+        call_index = LLMCallIndex(call_ids=["call_001"])
+        grade_index = GradeIndex(submission_ids=["sub_001"], failed_ids=[])
+        grades: list[GradeResult | FailedGradeResult] = [
+            GradeResult(
+                submission_id="sub_001",
+                grade=4,
+                grade_distribution=[0.0] * 4 + [1.0, 0.0],
+                call_ids=["call_001"],
+                graded_at=1736942400000,
+                comparison_ids=["nonexistent_comp"],  # Invalid
+            )
+        ]
+        comp_index = ComparisonIndex(comparison_ids=[])
+
+        errors = validate_consistency(
+            manifest, call_index, grade_index, grades, comp_index, []
+        )
+        assert any("references unknown comparison_id" in e for e in errors)
+
+    def test_valid_comparisons(self) -> None:
+        from egf.models import Comparison, ComparisonIndex
+
+        manifest = self._make_manifest(total_comparisons=1)
+        call_index = LLMCallIndex(call_ids=["call_001"])
+        grade_index = GradeIndex(submission_ids=["sub_001"], failed_ids=[])
+        grades: list[GradeResult | FailedGradeResult] = [
+            GradeResult(
+                submission_id="sub_001",
+                grade=4,
+                grade_distribution=[0.0] * 4 + [1.0, 0.0],
+                call_ids=["call_001"],
+                graded_at=1736942400000,
+                comparison_ids=["comp_001"],
+            )
+        ]
+        comp_index = ComparisonIndex(comparison_ids=["comp_001"])
+        comparisons = [
+            Comparison(
+                comparison_id="comp_001",
+                submission_a="sub_001",
+                submission_b="sub_002",
+                winner="a",
+                call_ids=["call_001"],
+                compared_at=1736942400000,
+            )
+        ]
+
+        errors = validate_consistency(
+            manifest, call_index, grade_index, grades, comp_index, comparisons
+        )
+        assert errors == []
+
+
+class TestValidateStructureComparisons:
+    """Tests for structural validation of comparisons."""
+
+    def test_missing_comparison_file(self, tmp_path: Path) -> None:
+        path = tmp_path / "test.egf"
+        with ZipFile(path, "w") as zf:
+            zf.writestr("manifest.json", "{}")
+            zf.writestr("llm_calls/_index.json", '{"call_ids": []}')
+            zf.writestr(
+                "grades/_index.json", '{"submission_ids": [], "failed_ids": []}'
+            )
+            zf.writestr(
+                "comparisons/_index.json", '{"comparison_ids": ["comp_001"]}'
+            )
+            # Missing comparisons/comp_001.json
+
+        with ZipFile(path, "r") as zf:
+            errors = validate_structure(zf)
+        assert any("comparisons/comp_001.json" in e for e in errors)
+
+    def test_invalid_comparison_json(self, tmp_path: Path) -> None:
+        path = tmp_path / "test.egf"
+        with ZipFile(path, "w") as zf:
+            zf.writestr("manifest.json", "{}")
+            zf.writestr("llm_calls/_index.json", '{"call_ids": []}')
+            zf.writestr(
+                "grades/_index.json", '{"submission_ids": [], "failed_ids": []}'
+            )
+            zf.writestr(
+                "comparisons/_index.json", '{"comparison_ids": ["comp_001"]}'
+            )
+            zf.writestr("comparisons/comp_001.json", "not valid json")
+
+        with ZipFile(path, "r") as zf:
+            errors = validate_structure(zf)
+        assert any("Invalid JSON" in e and "comp_001" in e for e in errors)
+
+    def test_valid_with_comparisons(self, tmp_path: Path) -> None:
+        path = tmp_path / "test.egf"
+        with ZipFile(path, "w") as zf:
+            zf.writestr("manifest.json", "{}")
+            zf.writestr("llm_calls/_index.json", '{"call_ids": []}')
+            zf.writestr(
+                "grades/_index.json", '{"submission_ids": [], "failed_ids": []}'
+            )
+            zf.writestr(
+                "comparisons/_index.json", '{"comparison_ids": ["comp_001"]}'
+            )
+            zf.writestr("comparisons/comp_001.json", '{"comparison_id": "comp_001"}')
+
+        with ZipFile(path, "r") as zf:
+            errors = validate_structure(zf)
+        assert errors == []
+
+    def test_no_comparisons_folder_is_valid(self, minimal_egf_path: Path) -> None:
+        """Files without comparisons folder should still be valid."""
+        with ZipFile(minimal_egf_path, "r") as zf:
+            errors = validate_structure(zf)
+        assert errors == []

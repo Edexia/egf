@@ -26,6 +26,9 @@ CallId: TypeAlias = str
 SubmissionId: TypeAlias = str
 """Unique submission identifier, alphanumeric and underscores"""
 
+ComparisonId: TypeAlias = str
+"""Unique comparison identifier, alphanumeric and underscores"""
+
 Probability: TypeAlias = float
 """Float in range [0.0, 1.0]"""
 

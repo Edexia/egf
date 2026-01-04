@@ -40,12 +40,17 @@ grading.egf
 ├── llm_calls/
 │   ├── _index.json
 │   └── {call_id}.json
-└── grades/
+├── grades/
+│   ├── _index.json
+│   └── {submission_id}.json
+└── comparisons/           # Optional
     ├── _index.json
-    └── {submission_id}.json
+    └── {comparison_id}.json
 ```
 
 The manifest.json file is required. The llm_calls/_index.json and grades/_index.json files are required (may list empty arrays). Each LLM call and graded submission must have a corresponding JSON file.
+
+The comparisons/ folder is optional (backwards compatible). When present, it stores pairwise comparison results for comparison-based grading algorithms.
 
 ---
 
@@ -102,17 +107,50 @@ For consensus or ensemble grading, record all LLM calls and reference them in th
 }
 ```
 
+### Pairwise Comparison Grading
+
+For comparison-based grading (e.g., ranking submissions against anchors), store comparisons in the comparisons/ folder:
+
+```json
+// comparisons/comp_001.json
+{
+  "comparison_id": "comp_001",
+  "submission_a": "student_a",
+  "submission_b": "anchor_grade_15",
+  "winner": "b",
+  "call_ids": ["call_010"],
+  "compared_at": 1736942400000,
+  "confidence": 0.85,
+  "justification": "Anchor demonstrates stronger argument structure"
+}
+```
+
+Reference comparisons in grade results:
+
+```json
+{
+  "submission_id": "student_a",
+  "grade": 12,
+  "grade_distribution": [0.0, ..., 0.2, 0.6, 0.2, ...],
+  "call_ids": ["call_010", "call_011"],
+  "comparison_ids": ["comp_001", "comp_002"],
+  "graded_at": 1736942500000
+}
+```
+
+**Note:** `submission_a` and `submission_b` in comparisons are not validated against the EDF. This allows comparing against external anchors (reference essays, synthetic exemplars, or submissions from other datasets).
+
 ---
 
 ## Validation Rules Summary
 
-**Structural:** manifest.json, llm_calls/_index.json, and grades/_index.json must exist. All referenced files must exist.
+**Structural:** manifest.json, llm_calls/_index.json, and grades/_index.json must exist. All referenced files must exist. If comparisons/_index.json exists, all referenced comparison files must exist.
 
-**Consistency:** Call and submission counts must match. All call_ids referenced in grades must exist. Grades must be in [0, max_grade].
+**Consistency:** Call and submission counts must match. All call_ids referenced in grades and comparisons must exist. All comparison_ids referenced in grades must exist. Grades must be in [0, max_grade].
 
 **Distribution:** Each grade_distribution must have length max_grade + 1, contain non-negative values, and sum to 1.0.
 
-**Source:** When validating against an EDF, task_id, content_hash, created_at, and max_grade must match. All submission_ids must exist in the source.
+**Source:** When validating against an EDF, task_id, content_hash, created_at, and max_grade must match. All submission_ids in grades must exist in the source. (Comparison submission references are not validated against the EDF.)
 
 ---
 
@@ -123,6 +161,7 @@ For detailed specifications:
 - [SPEC/manifest.md](SPEC/manifest.md) - Manifest format and fields
 - [SPEC/llm-calls.md](SPEC/llm-calls.md) - LLM call records
 - [SPEC/grades.md](SPEC/grades.md) - Grade result format
+- [SPEC/comparisons.md](SPEC/comparisons.md) - Pairwise comparison records
 - [SPEC/validation.md](SPEC/validation.md) - Full validation rules
 - [SPEC/content-hash.md](SPEC/content-hash.md) - Content hash algorithm
 - [SPEC/types.md](SPEC/types.md) - Type definitions and invariants

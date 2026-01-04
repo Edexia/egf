@@ -57,6 +57,8 @@ from egf.exceptions import (
     EGFValidationError,
 )
 from egf.models import (
+    Comparison,
+    ComparisonIndex,
     FailedGradeResult,
     GradeError,
     GradeIndex,
@@ -76,6 +78,7 @@ from egf.models import (
 from egf.types import (
     UUID,
     CallId,
+    ComparisonId,
     Grade,
     Probability,
     ProbabilityDistribution,
@@ -85,7 +88,7 @@ from egf.types import (
     UnixMillis,
 )
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 EGF_VERSION = "1.0.0"
 
 __all__ = [
@@ -112,6 +115,8 @@ __all__ = [
     "FailedGradeResult",
     "GradeError",
     "GradeIndex",
+    "Comparison",
+    "ComparisonIndex",
     # Types
     "UUID",
     "UnixMillis",
@@ -119,6 +124,7 @@ __all__ = [
     "SemVer",
     "CallId",
     "SubmissionId",
+    "ComparisonId",
     "Probability",
     "Grade",
     "ProbabilityDistribution",

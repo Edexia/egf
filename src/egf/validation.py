@@ -13,6 +13,8 @@ from zipfile import ZipFile
 from edf import EDF as SourceEDF  # noqa: N811
 
 from egf.models import (
+    Comparison,
+    ComparisonIndex,
     FailedGradeResult,
     GradeIndex,
     GradeResult,
@@ -93,6 +95,22 @@ def validate_structure(zipfile: ZipFile) -> list[str]:
     except (json.JSONDecodeError, KeyError):  # pragma: no cover
         pass  # Already reported above
 
+    # Comparison files (optional - backwards compatible)
+    if "comparisons/_index.json" in namelist:
+        try:
+            comp_index = json.loads(zipfile.read("comparisons/_index.json"))
+            for comp_id in comp_index.get("comparison_ids", []):
+                path = f"comparisons/{comp_id}.json"
+                if path not in namelist:
+                    errors.append(f"Missing comparison file: {path}")
+                else:
+                    try:
+                        json.loads(zipfile.read(path))
+                    except json.JSONDecodeError as e:
+                        errors.append(f"Invalid JSON in {path}: {e}")
+        except json.JSONDecodeError as e:
+            errors.append(f"Invalid JSON in comparisons/_index.json: {e}")
+
     return errors
 
 
@@ -101,6 +119,8 @@ def validate_consistency(
     call_index: LLMCallIndex,
     grade_index: GradeIndex,
     grades: list[GradeResult | FailedGradeResult],
+    comparison_index: ComparisonIndex | None = None,
+    comparisons: list[Comparison] | None = None,
 ) -> list[str]:
     """Validate cross-file consistency (Spec Section 6.2).
 
@@ -110,12 +130,17 @@ def validate_consistency(
     - len(submission_ids) == graded_count in manifest
     - All call_ids referenced in grades exist in llm_calls/_index.json
     - Each grade is in [0, max_grade] (or null for failed)
+    - len(comparison_ids) == total_comparisons in manifest (if comparisons present)
+    - All call_ids referenced in comparisons exist in llm_calls/_index.json
+    - All comparison_ids referenced in grades exist in comparisons/_index.json
 
     Args:
         manifest: Parsed manifest data.
         call_index: Parsed LLM call index.
         grade_index: Parsed grade index.
         grades: List of all grade results.
+        comparison_index: Parsed comparison index (optional).
+        comparisons: List of all comparisons (optional).
 
     Returns:
         List of error messages (empty if valid).
@@ -144,7 +169,7 @@ def validate_consistency(
             f"manifest says {manifest.statistics.graded_count}"
         )
 
-    # Call ID references
+    # Call ID references in grades
     valid_call_ids = set(call_index.call_ids)
     for grade in grades:
         for call_id in grade.call_ids:
@@ -161,6 +186,34 @@ def validate_consistency(
                 f"Grade {grade.submission_id} has invalid grade {grade.grade}, "
                 f"must be in [0, {max_grade}]"
             )
+
+    # Comparison count consistency
+    comp_ids = comparison_index.comparison_ids if comparison_index else []
+    if len(comp_ids) != manifest.statistics.total_comparisons:
+        errors.append(
+            f"Comparison count mismatch: index has {len(comp_ids)}, "
+            f"manifest says {manifest.statistics.total_comparisons}"
+        )
+
+    # Comparison call_id references
+    if comparisons:
+        for comp in comparisons:
+            for call_id in comp.call_ids:
+                if call_id not in valid_call_ids:
+                    errors.append(
+                        f"Comparison {comp.comparison_id} references "
+                        f"unknown call_id: {call_id}"
+                    )
+
+    # Grade comparison_id references
+    valid_comp_ids = set(comp_ids)
+    for grade in grades:
+        for comp_id in grade.comparison_ids:
+            if comp_id not in valid_comp_ids:
+                errors.append(
+                    f"Grade {grade.submission_id} references "
+                    f"unknown comparison_id: {comp_id}"
+                )
 
     return errors
 

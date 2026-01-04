@@ -11,6 +11,7 @@ from typing import Any
 from egf.types import (
     UUID,
     CallId,
+    ComparisonId,
     Grade,
     Probability,
     ProbabilityDistribution,
@@ -79,16 +80,21 @@ class Statistics:
     total_llm_calls: int
     total_input_tokens: int
     total_output_tokens: int
+    total_comparisons: int = 0  # Defaults to 0 for backwards compatibility
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to JSON-serializable dictionary."""
-        return {
+        result: dict[str, Any] = {
             "submission_count": self.submission_count,
             "graded_count": self.graded_count,
             "total_llm_calls": self.total_llm_calls,
             "total_input_tokens": self.total_input_tokens,
             "total_output_tokens": self.total_output_tokens,
         }
+        # Only include if non-zero for backwards compatibility
+        if self.total_comparisons > 0:
+            result["total_comparisons"] = self.total_comparisons
+        return result
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Statistics:
@@ -99,6 +105,7 @@ class Statistics:
             total_llm_calls=data["total_llm_calls"],
             total_input_tokens=data["total_input_tokens"],
             total_output_tokens=data["total_output_tokens"],
+            total_comparisons=data.get("total_comparisons", 0),  # Default to 0
         )
 
 
@@ -324,7 +331,79 @@ class LLMCall:
 
 
 # =============================================================================
-# Grade Types (Spec Section 10.4)
+# Comparison Types (Spec Section 10.5)
+# =============================================================================
+
+
+@dataclass
+class ComparisonIndex:
+    """comparisons/_index.json structure."""
+
+    comparison_ids: list[ComparisonId]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to JSON-serializable dictionary."""
+        return {"comparison_ids": self.comparison_ids}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ComparisonIndex:
+        """Create from dictionary."""
+        return cls(comparison_ids=data["comparison_ids"])
+
+
+@dataclass
+class Comparison:
+    """Pairwise comparison record (comparisons/{comparison_id}.json).
+
+    A comparison represents a pairwise evaluation of two submissions
+    (submission_a vs submission_b) to determine relative quality.
+    """
+
+    comparison_id: ComparisonId
+    submission_a: SubmissionId
+    submission_b: SubmissionId
+    winner: str | None  # "a", "b", "tie", or None if undetermined
+    call_ids: list[CallId]  # LLM calls that contributed to this comparison
+    compared_at: UnixMillis
+    confidence: Probability | None = None
+    justification: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to JSON-serializable dictionary."""
+        result: dict[str, Any] = {
+            "comparison_id": self.comparison_id,
+            "submission_a": self.submission_a,
+            "submission_b": self.submission_b,
+            "winner": self.winner,
+            "call_ids": self.call_ids,
+            "compared_at": self.compared_at,
+            "metadata": self.metadata,
+        }
+        if self.confidence is not None:
+            result["confidence"] = self.confidence
+        if self.justification is not None:
+            result["justification"] = self.justification
+        return result
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Comparison:
+        """Create from dictionary."""
+        return cls(
+            comparison_id=data["comparison_id"],
+            submission_a=data["submission_a"],
+            submission_b=data["submission_b"],
+            winner=data["winner"],
+            call_ids=data["call_ids"],
+            compared_at=data["compared_at"],
+            confidence=data.get("confidence"),
+            justification=data.get("justification"),
+            metadata=data.get("metadata", {}),
+        )
+
+
+# =============================================================================
+# Grade Types (Spec Section 10.6)
 # =============================================================================
 
 
@@ -389,6 +468,7 @@ class GradeResult:
     confidence: Probability | None = None
     justification: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+    comparison_ids: list[ComparisonId] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to JSON-serializable dictionary."""
@@ -404,6 +484,9 @@ class GradeResult:
             result["confidence"] = self.confidence
         if self.justification is not None:
             result["justification"] = self.justification
+        # Only include if non-empty for backwards compatibility
+        if self.comparison_ids:
+            result["comparison_ids"] = self.comparison_ids
         return result
 
     @classmethod
@@ -418,6 +501,7 @@ class GradeResult:
             confidence=data.get("confidence"),
             justification=data.get("justification"),
             metadata=data.get("metadata", {}),
+            comparison_ids=data.get("comparison_ids", []),
         )
 
 
@@ -429,10 +513,11 @@ class FailedGradeResult:
     call_ids: list[CallId]
     error: GradeError
     metadata: dict[str, Any] = field(default_factory=dict)
+    comparison_ids: list[ComparisonId] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to JSON-serializable dictionary."""
-        return {
+        result: dict[str, Any] = {
             "submission_id": self.submission_id,
             "grade": None,
             "confidence": None,
@@ -443,6 +528,10 @@ class FailedGradeResult:
             "error": self.error.to_dict(),
             "metadata": self.metadata,
         }
+        # Only include if non-empty for backwards compatibility
+        if self.comparison_ids:
+            result["comparison_ids"] = self.comparison_ids
+        return result
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> FailedGradeResult:
@@ -452,6 +541,7 @@ class FailedGradeResult:
             call_ids=data["call_ids"],
             error=GradeError.from_dict(data["error"]),
             metadata=data.get("metadata", {}),
+            comparison_ids=data.get("comparison_ids", []),
         )
 
     @classmethod
