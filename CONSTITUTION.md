@@ -1,4 +1,4 @@
-# EDF Repository Constitution
+# EGF Repository Constitution
 
 **Guidelines for All Contributors (Humans & AI)**
 
@@ -61,6 +61,8 @@ Spawn parallel agents to check if documentation needs updates:
 | `DOCS/SDK.md` | Public API, classes, methods, or parameters change |
 | `DOCS/SPEC.md` | File format, validation rules, or data structures change |
 
+**Important:** Each main doc has granular subdocs (e.g., `DOCS/SDK/*.md`). When making changes, update both the main overview doc and the relevant granular file. For example, if `add_llm_call()` changes, update both `DOCS/SDK.md` and `DOCS/SDK/egf-class.md`.
+
 If any doc is outdated, update it before proceeding.
 
 ### Step 5: SEMVER
@@ -75,12 +77,12 @@ Determine the appropriate version bump:
 
 **Update both files together:**
 - `pyproject.toml`: `version = "X.Y.Z"`
-- `src/edf/__init__.py`: `__version__ = "X.Y.Z"`
+- `src/egf/__init__.py`: `__version__ = "X.Y.Z"`
 
 **Public API** (items in `__all__`) determines breaking changes:
-- `EDF`, `Submission`, `EDF_VERSION`
-- Exception classes: `EDFError`, `EDFValidationError`, `EDFStructureError`, `EDFConsistencyError`
-- Model classes: `Manifest`, `TaskCore`, `GradeDistributions`, `SubmissionCore`, `SubmissionIndex`, `ContentFormat`, `AdditionalDataDeclaration`
+- `EGF`, `EGF_VERSION`
+- Exception classes: `EGFError`, `EGFValidationError`, `EGFStructureError`, `EGFConsistencyError`
+- Model classes: `Manifest`, `Source`, `GradingConfig`, `Statistics`, `LLMCall`, `GradeResult`, `FailedGradeResult`, `GradeError`
 
 ### Step 6: VERIFY
 
@@ -139,7 +141,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 # Clone and setup
 git clone https://github.com/Edexia/egf
-cd edf
+cd egf
 uv sync
 ```
 
@@ -159,9 +161,9 @@ open htmlcov/index.html
 ### Running CLI
 
 ```bash
-uv run edf info example.edf
-uv run edf validate example.edf
-uv run edf view example.edf
+uv run egf info example.egf
+uv run egf validate example.egf
+uv run egf view example.egf
 ```
 
 ---
@@ -171,9 +173,9 @@ uv run edf view example.edf
 ### Source Code
 
 ```
-src/edf/
+src/egf/
 ├── __init__.py      # Public API exports
-├── core.py          # EDF and Submission classes
+├── core.py          # EGF class
 ├── models.py        # Pydantic models
 ├── validation.py    # Validation logic
 ├── cli.py           # CLI implementation
@@ -185,12 +187,12 @@ src/edf/
 ```
 tests/
 ├── conftest.py          # Shared fixtures
-├── test_core.py         # Tests src/edf/core.py
-├── test_models.py       # Tests src/edf/models.py
-├── test_validation.py   # Tests src/edf/validation.py
-├── test_cli.py          # Tests src/edf/cli.py
+├── test_core.py         # Tests src/egf/core.py
+├── test_models.py       # Tests src/egf/models.py
+├── test_validation.py   # Tests src/egf/validation.py
+├── test_cli.py          # Tests src/egf/cli.py
 ├── test_server.py       # Tests viewer/server.py
-└── test_exceptions.py   # Tests src/edf/exceptions.py
+└── test_exceptions.py   # Tests src/egf/exceptions.py
 ```
 
 ### Documentation
@@ -198,9 +200,9 @@ tests/
 | File | Purpose |
 |------|---------|
 | `README.md` | Installation and quick start |
-| `DOCS/CLI.md` | Command line interface reference |
-| `DOCS/SDK.md` | Complete SDK reference |
-| `DOCS/SPEC.md` | EDF file format specification |
+| `DOCS/CLI.md` | CLI overview (details in DOCS/CLI/*.md) |
+| `DOCS/SDK.md` | SDK overview (details in DOCS/SDK/*.md) |
+| `DOCS/SPEC.md` | Spec overview (details in DOCS/SPEC/*.md) |
 | `CONSTITUTION.md` | This document |
 
 ---

@@ -1,6 +1,8 @@
 # EGF CLI Reference
 
-Command-line interface for working with Edexia Grading File (.egf) archives.
+This document covers command-line tools for working with EGF files. For Python SDK usage, see [SDK.md](SDK.md). For file format details, see [SPEC.md](SPEC.md).
+
+---
 
 ## Installation
 
@@ -8,9 +10,70 @@ Command-line interface for working with Edexia Grading File (.egf) archives.
 uv add git+https://github.com/Edexia/egf
 ```
 
-## Commands
+---
 
-### `egf info`
+## Do's and Don'ts
+
+**Do:**
+- Use `egf validate --edf` for production workflows to ensure EGF matches its source
+- Use `egf view` to debug LLM outputs and inspect grade distributions
+- Check exit codes in scripts (0 = success, 1 = failure)
+
+**Don't:**
+- Skip validation before distributing EGF files
+- Assume validation passed without the `--edf` flag - that only checks internal consistency
+
+---
+
+## Commands Overview
+
+| Command | Purpose |
+|---------|---------|
+| `egf info` | Display file summary |
+| `egf validate` | Check file integrity |
+| `egf view` | Interactive web viewer |
+
+---
+
+## Cookbook: Common Workflows
+
+### Quick file inspection
+
+```bash
+egf info grading.egf
+```
+
+Shows grading ID, source EDF reference, statistics, and configuration.
+
+### Validate before upload
+
+```bash
+egf validate grading.egf --edf task.edf
+```
+
+Performs full validation including cross-checking against the source EDF.
+
+### Debug a specific grade
+
+```bash
+egf view grading.egf
+```
+
+Opens the web viewer where you can browse grades, view distributions, and inspect the LLM calls that produced each grade.
+
+### Batch validation in CI
+
+```bash
+for f in *.egf; do
+    egf validate "$f" --edf source.edf || exit 1
+done
+```
+
+---
+
+## Command Summaries
+
+### egf info
 
 Display summary information about an EGF file.
 
@@ -18,159 +81,31 @@ Display summary information about an EGF file.
 egf info <file>
 ```
 
-**Arguments:**
-- `<file>` - Path to the .egf file
+### egf validate
 
-**Output includes:**
-- EGF version and Grading ID
-- Creation timestamp and content hash
-- Source EDF reference (task_id, content_hash, created, max_grade)
-- Grading configuration description
-- Statistics (submission count, graded count, failed count, LLM calls, token usage)
-
-**Example:**
+Validate structural integrity, consistency, and optionally against source EDF.
 
 ```bash
-$ egf info grading.egf
-EGF Version:     1.0.0
-Grading ID:      7c9e6679-7425-40de-944b-e07fc1f90ae7
-Created:         2024-01-15T10:00:00+00:00
-Content Hash:    sha256:a1b2c3d4...
-
-Source EDF:
-  Task ID:       550e8400-e29b-41d4-a716-446655440000
-  Content Hash:  sha256:e5f6g7h8...
-  Created:       2024-01-14T09:00:00+00:00
-  Max Grade:     20
-
-Grading Config:
-  Consensus grading with Claude Sonnet. 3 passes per submission.
-
-Statistics:
-  Submissions:   150
-  Graded:        150
-  Failed:        0
-  LLM Calls:     450
-  Input Tokens:  1,250,000
-  Output Tokens: 375,000
+egf validate <file> [--edf <path>]
 ```
 
-**Exit codes:**
-- `0` - Success
-- `1` - File not found or invalid
+### egf view
 
----
-
-### `egf validate`
-
-Validate an EGF file for structural integrity, consistency, and optionally against a source EDF.
-
-```bash
-egf validate <file> [--edf <edf_path>]
-```
-
-**Arguments:**
-- `<file>` - Path to the .egf file
-
-**Options:**
-- `--edf <path>` - Path to source .edf file for cross-validation
-
-**Validation checks:**
-
-1. **Structural validation:**
-   - Required files exist (manifest.json, llm_calls/_index.json, grades/_index.json)
-   - All JSON files are valid
-   - All referenced LLM call and grade files exist
-
-2. **Consistency validation:**
-   - LLM call count matches index
-   - Submission count matches statistics
-   - All call_ids referenced in grades exist
-   - Grades are within valid range [0, max_grade]
-
-3. **Distribution validation:**
-   - Grade distributions have correct length (max_grade + 1)
-   - All probabilities are non-negative
-   - Distributions sum to 1.0 (within tolerance)
-
-4. **EDF cross-validation (when --edf provided):**
-   - task_id matches source EDF
-   - content_hash matches source EDF
-   - created_at matches source EDF
-   - max_grade matches source EDF
-   - All submission_ids exist in source EDF
-
-**Example:**
-
-```bash
-$ egf validate grading.egf
-Valid: grading.egf
-  Grading ID: 7c9e6679-7425-40de-944b-e07fc1f90ae7
-  Submissions: 150 graded, 0 failed
-
-$ egf validate grading.egf --edf task.edf
-Valid: grading.egf
-  Grading ID: 7c9e6679-7425-40de-944b-e07fc1f90ae7
-  Submissions: 150 graded, 0 failed
-```
-
-**Exit codes:**
-- `0` - Validation passed
-- `1` - Validation failed (errors printed to stderr)
-
----
-
-### `egf view`
-
-Start an interactive web viewer for exploring EGF contents.
+Start interactive web viewer.
 
 ```bash
 egf view <file> [-p <port>] [--no-browser]
 ```
 
-**Arguments:**
-- `<file>` - Path to the .egf file
+---
 
-**Options:**
-- `-p, --port <port>` - Port to serve on (default: 8080). If the port is in use, the next available port will be used automatically.
-- `--no-browser` - Don't open browser automatically
+## Granular Documentation
 
-**Features:**
-- Overview dashboard with statistics
-- Browse all grades with filtering
-- View detailed grade information including:
-  - Grade value and confidence
-  - Full probability distribution
-  - Justification text
-  - Links to contributing LLM calls
-- Browse all LLM calls
-- View full LLM call details including:
-  - Model and parameters
-  - Complete input (system prompt and messages)
-  - Full output text
-  - Token usage and latency
-- Noise analysis tab showing LLM uncertainty:
-  - Aggregate distribution of probability mass relative to mode
-  - Per-grade breakdowns showing how concentrated or spread the LLM's confidence is
-  - Total aggregate across all graded samples
+For detailed command reference:
 
-**Example:**
-
-```bash
-$ egf view grading.egf
-Starting EGF viewer for: /path/to/grading.egf
-Open http://localhost:8080 in your browser
-Press Ctrl+C to stop
-
-$ egf view grading.egf -p 3000 --no-browser
-Starting EGF viewer for: /path/to/grading.egf
-Open http://localhost:3000 in your browser
-Press Ctrl+C to stop
-```
-
-**Exit codes:**
-- `0` - Server stopped normally (Ctrl+C)
-- `1` - Error starting server
+- [CLI/info.md](CLI/info.md) - egf info details
+- [CLI/validate.md](CLI/validate.md) - egf validate details
+- [CLI/view.md](CLI/view.md) - egf view details
 
 ---
 
@@ -179,7 +114,9 @@ Press Ctrl+C to stop
 All commands support:
 - `-h, --help` - Show help message
 
-## See Also
+---
 
-- [SDK Reference](SDK.md) - Python SDK documentation
-- [EGF Specification](SPEC.md) - File format specification
+## Related Documentation
+
+- [SDK.md](SDK.md) - Python SDK reference
+- [SPEC.md](SPEC.md) - File format specification
