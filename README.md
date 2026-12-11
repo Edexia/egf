@@ -28,7 +28,7 @@ An EGF file is a ZIP archive containing the complete record of an LLM-based grad
 ## Installation
 
 ```bash
-uv add egf
+uv add git+https://github.com/Edexia/egf
 ```
 
 ---
