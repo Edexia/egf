@@ -1,0 +1,29 @@
+README.md
+  s_e3af7ecf74d3b3::t_405bd19da28e5f 31
+pyproject.toml
+  s_1a44e2ca011209::t_d4d165613ab72d 25,31,33,44-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0434db3dc4e9c0ec5e1d49036960cd11eebf304f",
+  "prompts": {},
+  "sessions": {
+    "s_1a44e2ca011209": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4074876-204c-49eb-8949-3d689d80ea95",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Nathan Wang <nathan123wang@gmail.com>"
+    },
+    "s_e3af7ecf74d3b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4bf7948a-e49d-4208-bc22-88e0b80cefb9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Nathan Wang <nathan123wang@gmail.com>"
+    }
+  }
+}
